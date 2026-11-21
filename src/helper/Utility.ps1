@@ -413,7 +413,7 @@ function Convert-WlanXmlProfile {
 
         function Get-ServerValidationPromptDescription {
             param([boolean] $PromptDisabled)
-            if ($PromptDisabled) { "Authentication fails is the certificate is not trusted." } else { "The user can be prompted for server validation." }
+            if ($PromptDisabled) { "Authentication fails if the certificate is not trusted." } else { "The user can be prompted for server validation." }
         }
 
         function Get-ServerValidationDescription {
