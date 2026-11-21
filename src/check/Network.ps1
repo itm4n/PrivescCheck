@@ -284,20 +284,20 @@ function Invoke-AirstrikeAttackCheck {
         [UInt32] $BaseSeverity
     )
 
+    $SummaryList = @()
     $Vulnerable = $false
     $Config = New-Object -TypeName PSObject
 
     # Check whether the machine is a workstation, otherwise irrelevant.
     $MachineRole = Get-MachineRole
     if ($MachineRole.Name -ne "WinNT") {
-        $Description = "Not a workstation, this check is irrelevant."
+        $SummaryList += "This endpoint does not appear to be a workstation, this check is irrelevant."
     }
     else {
         # Check Windows version, if < 7, irrelevant.
         $WindowsVersion = Get-WindowsVersionFromRegistry
         if ((($WindowsVersion.Major -eq 6) -and ($WindowsVersion.Minor -lt 2)) -or ($WindowsVersion.Major -lt 6)) {
-            $Description = "This version of Windows is not supported."
-
+            $SummaryList += "This version of Windows is not supported."
         }
         else {
             # Read the value of the 'DontDisplayNetworkSelectionUI' policy.
@@ -311,20 +311,19 @@ function Invoke-AirstrikeAttackCheck {
 
             # If the policy is enabled, the machine is not vulnerable.
             if ($RegData -ge 1) {
-                $Description = "The policy 'DontDisplayNetworkSelectionUI' is enabled, not vulnerable."
+                $SummaryList += "The policy 'DontDisplayNetworkSelectionUI' is enabled, not vulnerable."
             }
             else {
-                $Description = "The network selection UI is displayed on the logon screen (default)."
+                $SummaryList += "The network selection UI is displayed on the logon screen (default)."
                 $Vulnerable = $true
             }
         }
     }
 
-    $Config | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
-
     $CheckResult = New-Object -TypeName PSObject
     $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Config
     $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+    $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
     $CheckResult
 }
 

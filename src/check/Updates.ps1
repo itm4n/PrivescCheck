@@ -173,12 +173,13 @@ function Invoke-BiosUpdateCheck {
     }
 
     process {
+        $SummaryList = @()
         $Vulnerable = $false
         $SystemInformation = Get-SystemInformation
 
         if ([string]::IsNullOrEmpty($SystemInformation.BiosReleaseDate)) {
             Write-Warning "Failed to retrieve BIOS release date."
-            $Description = "Failed to retrieve BIOS release date."
+            $SummaryList += "The BIOS release date could not be retrieved."
         }
         else {
             $BiosReleaseDate = Convert-StringToDate -Date $SystemInformation.BiosReleaseDate
@@ -193,15 +194,17 @@ function Invoke-BiosUpdateCheck {
             else {
                 $Description += " (<$($MaxDays))."
             }
+
+            $SummaryList += $Description
         }
 
         $Result = New-Object -TypeName PSObject
         $Result | Add-Member -MemberType "NoteProperty" -Name "BiosReleaseDate" -Value $SystemInformation.BiosReleaseDate
-        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Result
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

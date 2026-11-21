@@ -2,6 +2,10 @@
 
 ## 2026-11-21
 
+### Added
+
+- Add a summary to a few checks (work in progress).
+
 ### Fixed
 
 - Fix handling of checks that are not found in Invoke-Check.

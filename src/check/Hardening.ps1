@@ -1560,7 +1560,7 @@ function Invoke-DeviceInstallationRestrictionCheck {
     process {
 
         $Severity = $script:SeverityLevel::None
-        $ExplanationList = @()
+        $SummaryList = @()
 
         $NoDenyPolicyEnabled = $true
         $DenyDeviceClassesPolicy = $null
@@ -1577,12 +1577,12 @@ function Invoke-DeviceInstallationRestrictionCheck {
         $DeviceClassesNotBlocked = $DeviceClasses
 
         if ($NoDenyPolicyEnabled) {
-            $ExplanationList += "No Deny policy is defined."
+            $SummaryList += "No Deny policy is defined."
             $Severity = $BaseSeverity
         }
         else {
             if ($null -ne $DenyDeviceClassesPolicy) {
-                $ExplanationList += "A policy prevents the installation of devices that match certain device setup classes."
+                $SummaryList += "A policy prevents the installation of devices that match certain device setup classes."
                 $DeviceClassesNotBlocked = @()
                 foreach ($Class in $DeviceClasses) {
                     if ($DenyDeviceClassesPolicy.Options['List'] -notcontains $Class) {
@@ -1590,26 +1590,26 @@ function Invoke-DeviceInstallationRestrictionCheck {
                     }
                 }
                 if ($DeviceClassesNotBlocked.Count -eq $DeviceClasses.Count) {
-                    $ExplanationList += "All classes are blocked."
+                    $SummaryList += "All classes are blocked."
                 }
                 else {
                     $Severity = $BaseSeverity
-                    $ExplanationList += "The following classes are not blocked: $($DeviceClassesNotBlocked -join ", ")."
+                    $SummaryList += "The following classes are not blocked: $($DeviceClassesNotBlocked -join ", ")."
                 }
             }
             else {
                 $Severity = $BaseSeverity
-                $ExplanationList += "At least one Deny policy is defined, but not the one based on device setup classes. The computer is likely vulnerable."
+                $SummaryList += "At least one Deny policy is defined, but not the one based on device setup classes. The computer is likely vulnerable."
             }
         }
 
         if ($Severity -ne $script:SeverityLevel::None) {
             if ($env:SESSIONNAME -eq "Console") {
                 $Severity = $script:SeverityLevel::High
-                $ExplanationList += "The current session is the 'Console' session. Exploitation is likely, but further analysis or testing is required."
+                $SummaryList += "The current session is the 'Console' session. Exploitation is likely, but further analysis or testing is required."
             }
             else {
-                $ExplanationList += "The current session is not the 'Console' session. Exploitation is less likely."
+                $SummaryList += "The current session is not the 'Console' session. Exploitation is less likely."
             }
         }
 
@@ -1625,7 +1625,7 @@ function Invoke-DeviceInstallationRestrictionCheck {
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $Severity
-        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($ExplanationList -join " ")
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

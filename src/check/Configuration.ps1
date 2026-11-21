@@ -18,7 +18,6 @@ function Invoke-RegistryAlwaysInstallElevatedCheck {
     CurrentUserKey    : HKCU\SOFTWARE\Policies\Microsoft\Windows\Installer
     CurrentUserValue  : AlwaysInstallElevated
     CurrentUserData   : 1
-    Description       : AlwaysInstallElevated is enabled in both HKLM and HKCU.
     #>
 
     [CmdletBinding()]
@@ -26,6 +25,7 @@ function Invoke-RegistryAlwaysInstallElevatedCheck {
         [UInt32] $BaseSeverity
     )
 
+    $SummaryList = @()
     $Vulnerable = $false
     $Config = New-Object -TypeName PSObject
 
@@ -40,9 +40,11 @@ function Invoke-RegistryAlwaysInstallElevatedCheck {
 
     # If the setting is not enabled in HKLM, it is not exploitable.
     if (($null -eq $RegData) -or ($RegData -eq 0)) {
-        $Description = "AlwaysInstallElevated is not enabled in HKLM."
+        $SummaryList += "AlwaysInstallElevated is not enabled in HKLM. This configuration is not vulnerable."
     }
     else {
+        $SummaryList += "AlwaysInstallElevated is enabled in HKLM."
+
         # Check AlwaysInstallElevated in HKCU
         $RegKey = "HKCU\SOFTWARE\Policies\Microsoft\Windows\Installer"
         $RegValue = "AlwaysInstallElevated"
@@ -53,19 +55,18 @@ function Invoke-RegistryAlwaysInstallElevatedCheck {
         $Config | Add-Member -MemberType "NoteProperty" -Name "CurrentUserData" -Value $(if ($null -eq $RegData) { "(null)" } else { $RegData })
 
         if (($null -eq $RegData) -or ($RegData -eq 0)) {
-            $Description = "AlwaysInstallElevated is enabled in HKLM but not in HKCU."
+            $SummaryList += "AlwaysInstallElevated is not enabled in HKCU. This configuration is not vulnerable."
         }
         else {
-            $Description = "AlwaysInstallElevated is enabled in both HKLM and HKCU."
+            $SummaryList += "AlwaysInstallElevated is enabled in HKCU. This configuration is vulnerable. An attacker with local access may abuse this configuration to execute an arbitrary MSI file with SYSTEM privileges."
             $Vulnerable = $true
         }
     }
 
-    $Config | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
-
     $CheckResult = New-Object -TypeName PSObject
     $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Config
     $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+    $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
     $CheckResult
 }
 
@@ -107,6 +108,7 @@ function Invoke-WsusConfigurationCheck {
 
     begin {
         $Vulnerable = $true
+        $SummaryList = @()
         $AllResults = @()
     }
 
@@ -119,11 +121,15 @@ function Invoke-WsusConfigurationCheck {
         $Item | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
         $Item | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
         $Item | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ([string]::IsNullOrEmpty($RegData)) { "(null)" } else { $RegData })
-        $Item | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $(if ([string]::IsNullOrEmpty($RegData)) { "No WSUS server is configured (default)." } else { "A WSUS server is configured." })
         $AllResults += $Item
 
-        if ([string]::IsNullOrEmpty($RegData)) { $Vulnerable = $false }
-        if ($RegData -like "https://*") { $Vulnerable = $false }
+        if ([string]::IsNullOrEmpty($RegData)) {
+            $SummaryList += "No WSUS server is configured (default)."
+            $Vulnerable = $false
+        } else {
+            $SummaryList += "A WSUS server is configured."
+            if ($RegData -like "https://*") { $Vulnerable = $false }
+        }
 
         $RegKey = "HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU"
         $RegValue = "UseWUServer"
@@ -133,8 +139,13 @@ function Invoke-WsusConfigurationCheck {
         $Item | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
         $Item | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
         $Item | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $RegData) { "(null)" } else { $RegData })
-        $Item | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $(if ($RegData -ge 1) { "WSUS server enabled." } else { "WSUS server not enabled (default)." })
         $AllResults += $Item
+
+        if ($RegData -ge 1) {
+            $SummaryList += "A WSUS server is enabled."
+        } else {
+            $SummaryList += "A WSUS server is not enabled (default)."
+        }
 
         if (($null -eq $RegData) -or ($RegData -lt 1)) { $Vulnerable = $false }
 
@@ -146,8 +157,13 @@ function Invoke-WsusConfigurationCheck {
         $Item | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
         $Item | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
         $Item | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $RegData) { "(null)" } else { $RegData })
-        $Item | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $(if ($RegData -ge 1) { "Fallback to user proxy is enabled." } else { "Proxy fallback not configured (default)." })
         $AllResults += $Item
+
+        if ($RegData -ge 1) {
+            $SummaryList += "Fallback to user proxy is enabled."
+        } else {
+            $SummaryList += "Fallback to user proxy is not configured (default)."
+        }
 
         $RegKey = "HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate"
         $RegValue = "DisableWindowsUpdateAccess"
@@ -157,12 +173,18 @@ function Invoke-WsusConfigurationCheck {
         $Item | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
         $Item | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
         $Item | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $regData) { "(null)" } else { $RegData })
-        $Item | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $(if ($RegData -ge 1) { "Windows Update features are disabled." } else { "Windows Update features are enabled (default)." })
         $AllResults += $Item
+
+        if ($RegData -ge 1) {
+            $SummaryList += "Windows Update features are disabled."
+        } else {
+            $SummaryList += "Windows Update features are enabled (default)."
+        }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -220,14 +242,13 @@ function Invoke-HardenedUNCPathCheck {
 
     begin {
         $Vulnerable = $false
+        $SummaryList = @()
         $AllResults = @()
     }
 
     process {
         if (-not (Test-IsDomainJoined)) {
-            $Description = "The machine is not domain-joined, this check is irrelevant."
-            $Results = New-Object -TypeName PSObject
-            $Results | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
+            $SummaryList += "The machine is not domain-joined, this check is irrelevant."
         }
         else {
             $OsVersionMajor = (Get-WindowsVersionFromRegistry).Major
@@ -240,27 +261,27 @@ function Invoke-HardenedUNCPathCheck {
                 # key should not contain any value. If it contain values, ensure that protections were not
                 # explicitly disabled.
 
-                Get-Item -Path "Registry::$RegKey" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty property | ForEach-Object {
+                $DescriptionList = @()
+
+                Get-Item -Path "Registry::$($RegKey)" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty property | ForEach-Object {
 
                     $RegValue = $_
                     $RegData = (Get-ItemProperty -Path "Registry::$($RegKey)" -Name $RegValue -ErrorAction SilentlyContinue).$RegValue
                     Write-Verbose "Value: $($RegValue) - Data: $($RegData)"
 
-                    $Description = ""
-
                     if ($RegData -like "*RequireMutualAuthentication=0*") {
                         $Vulnerable = $true
-                        $Description = "$($Description)Mutual authentication is disabled. "
+                        $DescriptionList += "Mutual authentication is disabled."
                     }
 
                     if ($RegData -like "*RequireIntegrity=0*") {
                         $Vulnerable = $true
-                        $Description = "$($Description)Integrity mode is disabled. "
+                        $DescriptionList += "Integrity mode is disabled."
                     }
 
                     if ($RegData -like "*RequirePrivacy=0*") {
                         $Vulnerable = $true
-                        $Description = "$($Description)Privacy mode is disabled. "
+                        $DescriptionList += "Privacy mode is disabled."
                     }
 
                     if ($Vulnerable) {
@@ -268,9 +289,16 @@ function Invoke-HardenedUNCPathCheck {
                         $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
                         $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
                         $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $RegData
-                        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value ($DescriptionList -join " ")
                         $AllResults += $Result
                     }
+                }
+
+                if ($Vulnerable) {
+                    $SummaryList += "The security of at least one UNC path was weakened."
+                }
+                else {
+                    $SummaryList += "No hardened UNC path configuration found, or configuration was found to be secure."
                 }
             }
             else {
@@ -285,21 +313,21 @@ function Invoke-HardenedUNCPathCheck {
                 foreach ($RegValue in $RegValues) {
 
                     $RegData = (Get-ItemProperty -Path "Registry::$($RegKey)" -Name $RegValue -ErrorAction SilentlyContinue).$RegValue
-                    $Description = ""
+                    $DescriptionList = @()
 
                     if ($null -eq $RegData) {
                         $Vulnerable = $true
-                        $Description = "Hardened UNC path is not configured."
+                        $DescriptionList += "Hardened UNC path is not configured."
                     }
                     else {
                         if (-not ($RegData -like "*RequireMutualAuthentication=1*")) {
                             $Vulnerable = $true
-                            $Description = "$($Description)Mutual authentication is not enabled. "
+                            $DescriptionList += "Mutual authentication is not enabled."
                         }
 
                         if ((-not ($RegData -like "*RequireIntegrity=1*")) -and (-not ($RegData -like "*RequirePrivacy=1*"))) {
                             $Vulnerable = $true
-                            $Description = "$($Description)Integrity/privacy mode is not enabled. "
+                            $DescriptionList += "Integrity/privacy mode is not enabled."
                         }
                     }
 
@@ -308,9 +336,16 @@ function Invoke-HardenedUNCPathCheck {
                         $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
                         $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
                         $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $RegData
-                        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value ($DescriptionList -join " ")
                         $AllResults += $Result
                     }
+                }
+
+                if ($Vulnerable) {
+                    $SummaryList += "The configuration of at least one default UNC path is not secure."
+                }
+                else {
+                    $SummaryList += "Hardened UNC path configuration is secure."
                 }
             }
         }
@@ -318,6 +353,7 @@ function Invoke-HardenedUNCPathCheck {
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -450,6 +486,7 @@ function Invoke-PointAndPrintConfigurationCheck {
 
     begin {
         $ConfigVulnerable = $false
+        $SummaryList = @()
         $AllResults = @()
         $Severity = $BaseSeverity
     }
@@ -460,9 +497,7 @@ function Invoke-PointAndPrintConfigurationCheck {
         if (($null -eq $Service) -or ($Service.StartMode -eq "Disabled")) {
             Write-Verbose "The Print Spooler service is not installed or is disabled."
 
-            $Result = New-Object -TypeName PSObject
-            $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value "The Print Spooler service is disabled."
-            $AllResults += $Result
+            $SummaryList += "The Print Spooler service is disabled."
         }
         else {
             $Config = Get-PointAndPrintConfiguration
@@ -476,6 +511,7 @@ function Invoke-PointAndPrintConfigurationCheck {
 
                 $ConfigVulnerable = $true
                 $Severity = $script:SeverityLevel::Low
+                $SummaryList += "Printer driver installation is not restricted to administrators."
 
                 # From the KB article KB5005652:
                 # "Setting the value to 0 allows non-administrators to install signed and
@@ -496,6 +532,10 @@ function Invoke-PointAndPrintConfigurationCheck {
                         # At least one of the warning prompts is disabled, the device is vulnerable to CVE-2021-34527
                         # (PrintNightmare), even if the setting "TrustedServers" is set or "InForest" is enabled.
                         $Severity = [Math]::Max([UInt32] $Severity, [UInt32] $script:SeverityLevel::High) -as $script:SeverityLevel
+                        $SummaryList += "At least one of the warning prompts is disabled (Point and Print), a local attacker may load an arbitrary printer DLL, even if the setting `"TrustedServers`" is set or `"InForest`" is enabled."
+                    }
+                    else {
+                        $SummaryList += "Warning prompts are enabled (Point and Print). An attacker with local access may coerce the Print Spooler service to load an arbitrary DLL and thus gain SYSTEM privileges."
                     }
                 }
 
@@ -504,6 +544,7 @@ function Invoke-PointAndPrintConfigurationCheck {
                     # A list of approved servers is not configured, we can exploit the configuration by
                     # setting up a print server hosting a known vulnerable printer driver.
                     $Severity = [Math]::Max([UInt32] $Severity, [UInt32] $script:SeverityLevel::Medium) -as $script:SeverityLevel
+                    $SummaryList += "A list of approved print servers is not configured (Package Point and Print). An attacker with local access may coerce the Print Spooler service to install a vulnerable printer driver from a malicious print server to gain SYSTEM privileges."
                 }
 
                 # ATTACK: Install and exploit a known vulnerable printer driver + DNS spoofing
@@ -515,7 +556,11 @@ function Invoke-PointAndPrintConfigurationCheck {
                     # to 'low' as a "base severity level" when we found that the installation of printer
                     # drivers was not restricted to administrators.
                     $Severity = [Math]::Max([UInt32] $Severity, [UInt32] $script:SeverityLevel::Low) -as $script:SeverityLevel
+                    $SummaryList += "A list of approved print servers is configured (Package Point and Print). An attacker with local access, and the ability to spoof the identity of a registered print server (DHCP, DNS, LLMNR, NBT-NS, MDNS, etc.), may coerce the Print Spooler service to install a vulnerable printer driver from a malicious print server to gain SYSTEM privileges."
                 }
+            }
+            else {
+                $SummaryList += "Printer driver installation is restricted to administrators only."
             }
 
             $AllResults = @(
@@ -535,9 +580,14 @@ function Invoke-PointAndPrintConfigurationCheck {
             }
         }
 
+        if ($ConfigVulnerable) {
+            $SummaryList += "A local attacker may "
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($ConfigVulnerable) { $Severity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -559,7 +609,6 @@ function Invoke-DriverCoInstallerCheck {
     Key         : HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Installer
     Value       : DisableCoInstallers
     Data        : (null)
-    Description : CoInstallers are not disabled (default).
     #>
 
     [CmdletBinding()]
@@ -567,23 +616,34 @@ function Invoke-DriverCoInstallerCheck {
         [UInt32] $BaseSeverity
     )
 
-    $RegKey = "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Installer"
-    $RegValue = "DisableCoInstallers"
-    $RegData = (Get-ItemProperty -Path "Registry::$($RegKey)" -Name $RegValue -ErrorAction SilentlyContinue).$RegValue
+    begin {
+        $SummaryList = @()
+        $Vulnerable = $false
+    }
 
-    $Vulnerable = $false
-    $Description = $(if ($RegData -ge 1) { "Driver Co-installers are disabled." } else { "Driver Co-installers are enabled (default)."; $Vulnerable = $true })
+    process {
+        $RegKey = "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Installer"
+        $RegValue = "DisableCoInstallers"
+        $RegData = (Get-ItemProperty -Path "Registry::$($RegKey)" -Name $RegValue -ErrorAction SilentlyContinue).$RegValue
 
-    $Config = New-Object -TypeName PSObject
-    $Config | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
-    $Config | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
-    $Config | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $RegData) { "(null)" } else { $RegData })
-    $Config | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $Description
+        if ($RegData -ge 1) {
+            $SummaryList += "Driver Co-installers are disabled."
+        } else {
+            $SummaryList += "Driver Co-installers are enabled (default). An attacker with physical access may plug in a USB device that triggers the installation of a driver with a vulnerable Co-Installer, and exploit it to gain SYSTEM privileges."
+            $Vulnerable = $true
+        }
 
-    $CheckResult = New-Object -TypeName PSObject
-    $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Config
-    $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
-    $CheckResult
+        $Config = New-Object -TypeName PSObject
+        $Config | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKey
+        $Config | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $RegValue
+        $Config | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $RegData) { "(null)" } else { $RegData })
+
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Config
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
+        $CheckResult
+    }
 }
 
 function Invoke-SccmCacheFolderCheck {
@@ -1344,13 +1404,14 @@ function Invoke-MsiAutomaticRepairUacPromptCheck {
     )
 
     begin {
+        $SummaryList = @()
         $RegKey = "HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer"
         $RegValueDisableLUAInRepair = "DisableLUAInRepair"
         $RegValueSecureRepairPolicy = "SecureRepairPolicy"
 
         $DisableLUAInRepairDescriptions = @(
             "The User Account Control (UAC) prompts for credentials before initiating an application repair.",
-            "The User Account Control (UAC) does not prompt for credentials before initiating an application repair."
+            "The User Account Control (UAC) does not prompt for credentials before initiating an application repair. An attacker with local access may trigger an application repair and exploit it to gain SYSTEM privileges, assuming that at least one installer exhibits such a vulnerable behavior."
         )
     }
 
@@ -1363,14 +1424,14 @@ function Invoke-MsiAutomaticRepairUacPromptCheck {
 
         if ($DisableLUAInRepair -ge 1) {
             $Vulnerable = $True
-            $Description = $DisableLUAInRepairDescriptions[1]
+            $SummaryList += $DisableLUAInRepairDescriptions[1]
         }
         else {
-            $Description = $DisableLUAInRepairDescriptions[0]
+            $SummaryList += $DisableLUAInRepairDescriptions[0]
             if (($SecureRepairWhitelistCount -gt 0) -and ($SecureRepairPolicy -eq 2)) {
                 $Vulnerable = $True
                 $BaseSeverity = $script:SeverityLevel::Low
-                $Description = "$($Description) A whitelist of MSI packages is set."
+                $SummaryList += "A whitelist of MSI packages is set. An attacker with local access may trigger a repair of one o those applications and exploit it to gain SYSTEM privileges, assuming that at least one installer exhibits such a vulnerable behavior."
             }
         }
 
@@ -1379,11 +1440,11 @@ function Invoke-MsiAutomaticRepairUacPromptCheck {
         $Result | Add-Member -MemberType "NoteProperty" -Name "DisableLUAInRepair" -Value $(if ($null -eq $DisableLUAInRepair) { "(null)" } else { $DisableLUAInRepair })
         $Result | Add-Member -MemberType "NoteProperty" -Name "SecureRepairPolicy" -Value $(if ($null -eq $SecureRepairPolicy) { "(null)" } else { $SecureRepairPolicy })
         $Result | Add-Member -MemberType "NoteProperty" -Name "SecureRepairWhitelistCount" -Value $SecureRepairWhitelistCount
-        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $DisableLUAInRepairDescriptions[[UInt32]$Vulnerable]
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Result
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -1692,33 +1753,33 @@ function Invoke-TSPnPRedirectionCheck {
 
     process {
         $Vulnerable = $false
-        $DescriptionList = @()
+        $SummaryList = @()
         $TSConfigAndStatus = Get-RemoteDesktopConfigurationAndStatus
 
         if ($null -ne $TSConfigAndStatus) {
             $Vulnerable = $TSConfigAndStatus.ServerRunningAndReady -and $TSConfigAndStatus.PnPRedirectionEnabled
 
             if ($TSConfigAndStatus.ServerRunningAndReady) {
-                $DescriptionList += "Terminal Server appears to be up and running."
+                $SummaryList += "Terminal Server appears to be up and running."
             }
             else {
-                $DescriptionList += "Terminal Server is not running or does not accept connections."
+                $SummaryList += "Terminal Server is not running or does not accept connections."
             }
 
             if ($TSConfigAndStatus.PnPRedirectionEnabled) {
-                $DescriptionList += "Plug and Play redirection is **enabled**."
+                $SummaryList += "Plug and Play redirection is **enabled**."
             }
             else {
-                $DescriptionList += "Plug and Play redirection is disabled (default)."
+                $SummaryList += "Plug and Play redirection is disabled (default)."
             }
         }
 
         $Result = $TSConfigAndStatus
-        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value ($DescriptionList -join " ")
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Result
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

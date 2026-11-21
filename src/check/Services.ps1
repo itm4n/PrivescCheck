@@ -499,11 +499,11 @@ function Invoke-ThirdPartyDriverCheck {
     )
 
     begin {
+        $SummaryList = @()
         $FsRedirectionValue = Disable-Wow64FileSystemRedirection
     }
 
     process {
-
         $Results = @()
         foreach ($Driver in (Get-KernelDriver)) {
 
@@ -524,10 +524,18 @@ function Invoke-ThirdPartyDriverCheck {
             $Results += $DriverEntry
         }
 
-        $Result = New-Object -TypeName PSObject
-        $Result | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
-        $Result | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
-        $Result
+        if ($Results) {
+            $SummaryList += "A total of $($Results.Count) third-party drivers were identified."
+        }
+        else {
+            $SummaryList += "No third-party driver was identified."
+        }
+
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
+        $CheckResult
     }
 
     end {
