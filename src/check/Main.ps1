@@ -338,6 +338,7 @@ function Invoke-Check {
 
     begin {
         $CheckId = $Id
+        $AddResultToGlobal = $true
 
         # ==============================================================================
         # If the check list is not passed as an input parameters, retrieve it from the
@@ -346,6 +347,14 @@ function Invoke-Check {
 
         if ($null -eq $List) {
             $CheckList = Get-CheckList
+
+            # ==============================================================================
+            # If the check list is not passed as an input parameter, it means we are not
+            # running the check as part of a batch, but standalone. If so, we don't need to
+            # add the result to the global list of results.
+            # ==============================================================================
+
+            $AddResultToGlobal = $false
         }
         else {
             $CheckList = $List
@@ -382,17 +391,24 @@ function Invoke-Check {
         }
 
         # ==============================================================================
-        # Don't show the check's banned if the Silent option is used.
+        # Create a copy of the Check object to avoid modifying the original object when
+        # we call 'Add-Member'.
         # ==============================================================================
 
-        if (-not $Silent) { Write-CheckBannerOutput -Check $Check }
+        $CheckCopy = $Check.PSObject.Copy()
+
+        # ==============================================================================
+        # Don't show the check's banner if the 'Silent' option is used.
+        # ==============================================================================
+
+        if (-not $Silent) { Write-CheckBannerOutput -Check $CheckCopy }
 
         # ==============================================================================
         # Set the check's base severity level according to the check's "Severity"
         # property.
         # ==============================================================================
 
-        $Check | Add-Member -MemberType "NoteProperty" -Name "BaseSeverity" -Value $($Check.Severity -as $script:SeverityLevel)
+        $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "BaseSeverity" -Value $($CheckCopy.Severity -as $script:SeverityLevel)
 
         # ==============================================================================
         # Reset and start the StopWatch.
@@ -405,22 +421,22 @@ function Invoke-Check {
         # Run the check and format the check's output.
         # ==============================================================================
 
-        $CheckResult = Invoke-DynamicCommand -Command "$($Check.Command) -BaseSeverity $([UInt32] $Check.BaseSeverity)"
-        $Check | Add-Member -MemberType "NoteProperty" -Name "ResultRaw" -Value $CheckResult.Result
-        $Check.Severity = $CheckResult.Severity -as $script:SeverityLevel
+        $CheckResult = Invoke-DynamicCommand -Command "$($CheckCopy.Command) -BaseSeverity $([UInt32] $CheckCopy.BaseSeverity)"
+        $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "ResultRaw" -Value $CheckResult.Result
+        $CheckCopy.Severity = $CheckResult.Severity -as $script:SeverityLevel
 
         $CheckSummary = $CheckResult.Summary
         if ($null -eq $CheckResult.Summary) {
             $CheckSummary = "No summary available yet."
         }
 
-        $Check | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value $CheckSummary
+        $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value $CheckSummary
 
-        if ($Check.Format -eq "Table") {
-            $Check | Add-Member -MemberType "NoteProperty" -Name "ResultRawString" -Value $($Check.ResultRaw | Format-Table | Out-String)
+        if ($CheckCopy.Format -eq "Table") {
+            $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "ResultRawString" -Value $($CheckCopy.ResultRaw | Format-Table | Out-String)
         }
-        elseif ($Check.Format -eq "List") {
-            $Check | Add-Member -MemberType "NoteProperty" -Name "ResultRawString" -Value $($Check.ResultRaw | Format-List | Out-String)
+        elseif ($CheckCopy.Format -eq "List") {
+            $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "ResultRawString" -Value $($CheckCopy.ResultRaw | Format-List | Out-String)
         }
 
         # ==============================================================================
@@ -429,20 +445,22 @@ function Invoke-Check {
         # ==============================================================================
 
         $StopWatch.Stop()
-        $Check | Add-Member -MemberType "NoteProperty" -Name "TimeElapsed" -Value $StopWatch.Elapsed
+        $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "TimeElapsed" -Value $StopWatch.Elapsed
 
         # ==============================================================================
         # Show the check's output, unless the "Silent" option was used.
         # ==============================================================================
 
         if ($Silent) {
-            Write-CheckResultShort -Check $Check
+            Write-CheckResultShort -Check $CheckCopy
         }
         else {
-            Write-CheckResult -Check $Check
+            Write-CheckResult -Check $CheckCopy
         }
 
-        $script:GlobalVariable.CheckResultList += $Check
+        if ($AddResultToGlobal) {
+            $script:GlobalVariable.CheckResultList += $CheckCopy
+        }
     }
 }
 

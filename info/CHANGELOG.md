@@ -5,6 +5,7 @@
 ### Fixed
 
 - Fix handling of checks that are not found in Invoke-Check.
+- Fix handling of checks in Invoke-Check to allow multiple standalone executions within the same PowerShell session.
 
 ## 2026-10-26
 
