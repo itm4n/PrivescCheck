@@ -476,6 +476,11 @@ function Get-ModifiableComClassEntryImagePath {
     process {
         $CandidatePaths = @()
 
+        if ([String]::IsNullOrEmpty($ComClassEntry.HandlerData)) {
+            Write-Warning "Handler data is null: $($ComClassEntry.Id) ($($ComClassEntry.Name))"
+            continue
+        }
+
         switch ($ComClassEntry.HandlerDataType) {
             "FileName" {
                 Resolve-ModuleSearchPath -Name $ComClassEntry.HandlerData | ForEach-Object { $CandidatePaths += $_ }
