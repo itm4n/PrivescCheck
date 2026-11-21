@@ -370,8 +370,15 @@ function Invoke-Check {
 
         $Check = $CheckList | Where-Object { $_.Id -eq $CheckId }
 
-        if ($null -eq $CheckId) {
-            throw "[MAIN] Check ID '$($CheckId)' was not found in the check list."
+        if ($null -eq $Check) {
+            $ErrorMessage = "[MAIN] Check not found: $($CheckId)"
+            if ($null -eq $List) {
+                Write-Warning "$($ErrorMessage)"
+                return
+            }
+            else {
+                throw "$($ErrorMessage)"
+            }
         }
 
         # ==============================================================================

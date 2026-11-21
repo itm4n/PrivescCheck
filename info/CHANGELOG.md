@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-21
+
+### Fixed
+
+- Fix handling of checks that are not found in Invoke-Check.
+
 ## 2026-10-26
 
 ### Modified
