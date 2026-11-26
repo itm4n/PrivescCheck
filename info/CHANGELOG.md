@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-26
+
+### Fixed
+
+- Fix logic issue in Office macro configuration check.
+
 ## 2026-11-21
 
 ### Added

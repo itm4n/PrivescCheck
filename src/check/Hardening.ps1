@@ -1328,45 +1328,88 @@ function Invoke-OfficeMacroConfigurationCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
         $GlobalVulnerable = $false
         $MacroSettings = Get-MicrosoftOfficeTrustCenterConfiguration | Where-Object { ($_.Value -eq "VBAWarnings") -or ($_.Value -eq "XL4MacroWarningFollowVBA") }
 
-        foreach ($MacroSetting in $MacroSettings) {
+        $Settings = @("VBAWarnings", "XL4MacroWarningFollowVBA")
+        $Applications = $MacroSettings | Select-Object -ExpandProperty "Application" -Unique
 
-            $Vulnerable = $false
+        foreach ($Application in $Applications) {
 
-            switch ($MacroSetting.Value) {
+            foreach ($Setting in $Settings) {
 
-                "VBAWarnings" {
-                    if ($null -ne $MacroSetting.Data) {
-                        if (($MacroSetting.Data -eq 1) -or ($MacroSetting.Data -eq 2)) {
+                $SettingValues = [object[]] ($MacroSettings | Where-Object { ($_.Application -eq $Application) -and ($_.Value -eq $Setting) })
+                $SettingValueByPolicy = $SettingValues | Where-Object { $_.Key -like "*\Policies\*" }
+                $SettingValue = $SettingValues | Where-Object { $_.Key -notlike "*\Policies\*" }
+
+                if (([object[]] $SettingValueByPolicy).Count -gt 1) {
+                    Write-Warning "Expected only 1 policy value, got $(([object[]] $SettingValueByPolicy).Count)."
+                }
+
+                if (([object[]] $SettingValue).Count -gt 1) {
+                    Write-Warning "Expected only 1 value, got $(([object[]] $SettingValue).Count)."
+                }
+
+                if (($null -eq $SettingValueByPolicy) -and ($null -eq $SettingValue)) {
+                    continue
+                }
+
+                $SettingValueToCheck = $SettingValueByPolicy
+                if ($null -eq $SettingValueToCheck) {
+                    $SettingValueToCheck = $SettingValue
+                }
+
+                $Vulnerable = $false
+
+                switch ($SettingValueToCheck.Value) {
+
+                    "VBAWarnings" {
+                        if ($null -ne $SettingValueToCheck.Data) {
+                            if (($SettingValueToCheck.Data -eq 1) -or ($SettingValueToCheck.Data -eq 2)) {
+                                $Vulnerable = $true
+                            }
+                        }
+                        else {
                             $Vulnerable = $true
                         }
                     }
-                    else {
-                        $Vulnerable = $true
-                    }
-                }
 
-                "XL4MacroWarningFollowVBA" {
-                    if ($null -ne $MacroSetting.Data) {
-                        if ($MacroSetting.Data -eq 1) {
-                            $Vulnerable = $true
+                    "XL4MacroWarningFollowVBA" {
+                        if ($null -ne $SettingValueToCheck.Data) {
+                            if ($SettingValueToCheck.Data -eq 1) {
+                                $Vulnerable = $true
+                            }
                         }
                     }
                 }
+
+                if ($Vulnerable) { $GlobalVulnerable = $true }
+
+                $Result = New-Object -TypeName PSObject
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Application" -Value $Application
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Version" -Value $SettingValueToCheck.Version
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $SettingValueToCheck.Key
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $SettingValueToCheck.Value
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $SettingValueToCheck.Data) { "(null)" } else { $SettingValueToCheck.Data })
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $SettingValueToCheck.Description
+                $Result | Add-Member -MemberType "NoteProperty" -Name "Vulnerable" -Value $Vulnerable
+                $AllResults += $Result
             }
+        }
 
-            if ($Vulnerable) { $GlobalVulnerable = $true }
-
-            $MacroSetting | Add-Member -MemberType "NoteProperty" -Name "Vulnerable" -Value $Vulnerable
-            $AllResults += $MacroSetting
+        if ($GlobalVulnerable) {
+            $SummaryList += "The execution of Macros appears to not be sufficiently restricted on at least one Office application."
+        }
+        else {
+            $SummaryList += "The execution of Macros appears to be sufficiently restricted on all Office applications."
         }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($GlobalVulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
