@@ -573,6 +573,7 @@ function Invoke-VulnerableDriverCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
         $Candidates = Get-KernelDriver
         $SampleList = [Object[]] (Get-KnownVulnerableKernelDriverSampleList)
@@ -591,9 +592,17 @@ function Invoke-VulnerableDriverCheck {
         }
         Write-Progress -Activity "Checking for known vulnerable drivers ($($Candidates.Count)/$($Candidates.Count)) against $($SampleList.Count) samples..." -Status "100% Complete:" -Completed
 
+        if ($AllResults) {
+            $SummaryList += "At least one known vulnerable driver listed in the LOL driver database was found. Depending on the vulnerability, an attacker with local access could abuse such a driver to escalate privileges or evade EDR, for instance."
+        }
+        else {
+            $SummaryList += "No known vulnerable driver listed in the LOL driver database was found."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

@@ -427,7 +427,12 @@ function Invoke-Check {
 
         $CheckSummary = $CheckResult.Summary
         if ($null -eq $CheckResult.Summary) {
-            $CheckSummary = "No summary available yet."
+            if ($CheckCopy.BaseSeverity -eq "None") {
+                $CheckSummary = "This is an informational check."
+            }
+            else {
+                $CheckSummary = "No summary available yet."
+            }
         }
 
         $CheckCopy | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value $CheckSummary

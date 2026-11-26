@@ -28,32 +28,34 @@ function Invoke-UserCheck {
         [UInt32] $BaseSeverity
     )
 
-    $TokenUser = Get-TokenInformationUser
-    $TokenIntegrityLevel = Get-TokenInformationIntegrityLevel
-    $TokenSessionId = Get-TokenInformationSessionId
-    $TokenStatistics = Get-TokenInformationStatistic
-    $TokenOrigin = Get-TokenInformationOrigin
-    $TokenSource = Get-TokenInformationSource
+    process {
+        $TokenUser = Get-TokenInformationUser
+        $TokenIntegrityLevel = Get-TokenInformationIntegrityLevel
+        $TokenSessionId = Get-TokenInformationSessionId
+        $TokenStatistics = Get-TokenInformationStatistic
+        $TokenOrigin = Get-TokenInformationOrigin
+        $TokenSource = Get-TokenInformationSource
 
-    $TokenSourceName = [System.Text.Encoding]::ASCII.GetString($TokenSource.SourceName).Trim([char]0) -replace " ", ""
+        $TokenSourceName = [System.Text.Encoding]::ASCII.GetString($TokenSource.SourceName).Trim([char]0) -replace " ", ""
 
-    $Results = @()
-    $UserInfo = New-Object -TypeName PSObject
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "Name" -Value $TokenUser.DisplayName
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "SID" -Value $TokenUser.SID
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "IntegrityLevel" -Value "$($TokenIntegrityLevel.Name) ($($TokenIntegrityLevel.SID))"
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "SessionId" -Value $TokenSessionId
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "TokenId" -Value "$('{0:x8}' -f $TokenStatistics.TokenId.HighPart)-$('{0:x8}' -f $TokenStatistics.TokenId.LowPart)"
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "AuthenticationId" -Value "$('{0:x8}' -f $TokenStatistics.AuthenticationId.HighPart)-$('{0:x8}' -f $TokenStatistics.AuthenticationId.LowPart)"
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "OriginId" -Value "$('{0:x8}' -f $TokenOrigin.OriginatingLogonSession.HighPart)-$('{0:x8}' -f $TokenOrigin.OriginatingLogonSession.LowPart)"
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "ModifiedId" -Value "$('{0:x8}' -f $TokenStatistics.ModifiedId.HighPart)-$('{0:x8}' -f $TokenStatistics.ModifiedId.LowPart)"
-    $UserInfo | Add-Member -MemberType "NoteProperty" -Name "Source" -Value $(if ([String]::IsNullOrEmpty($TokenSourceName)) { "" } else { "$($TokenSourceName) ($('{0:x8}' -f $TokenSource.SourceIdentifier.HighPart)-$('{0:x8}' -f $TokenSource.SourceIdentifier.LowPart))" })
-    $Results += $UserInfo
+        $Results = @()
+        $UserInfo = New-Object -TypeName PSObject
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "Name" -Value $TokenUser.DisplayName
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "SID" -Value $TokenUser.SID
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "IntegrityLevel" -Value "$($TokenIntegrityLevel.Name) ($($TokenIntegrityLevel.SID))"
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "SessionId" -Value $TokenSessionId
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "TokenId" -Value "$('{0:x8}' -f $TokenStatistics.TokenId.HighPart)-$('{0:x8}' -f $TokenStatistics.TokenId.LowPart)"
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "AuthenticationId" -Value "$('{0:x8}' -f $TokenStatistics.AuthenticationId.HighPart)-$('{0:x8}' -f $TokenStatistics.AuthenticationId.LowPart)"
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "OriginId" -Value "$('{0:x8}' -f $TokenOrigin.OriginatingLogonSession.HighPart)-$('{0:x8}' -f $TokenOrigin.OriginatingLogonSession.LowPart)"
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "ModifiedId" -Value "$('{0:x8}' -f $TokenStatistics.ModifiedId.HighPart)-$('{0:x8}' -f $TokenStatistics.ModifiedId.LowPart)"
+        $UserInfo | Add-Member -MemberType "NoteProperty" -Name "Source" -Value $(if ([String]::IsNullOrEmpty($TokenSourceName)) { "" } else { "$($TokenSourceName) ($('{0:x8}' -f $TokenSource.SourceIdentifier.HighPart)-$('{0:x8}' -f $TokenSource.SourceIdentifier.LowPart))" })
+        $Results += $UserInfo
 
-    $Result = New-Object -TypeName PSObject
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
-    $Result
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult
+    }
 }
 
 function Invoke-UserGroupCheck {
@@ -92,12 +94,14 @@ function Invoke-UserGroupCheck {
         [UInt32] $BaseSeverity
     )
 
-    $Results = Get-TokenInformationGroup -InformationClass Groups | Select-Object Name, Type, SID
+    process {
+        $Results = Get-TokenInformationGroup -InformationClass Groups | Select-Object Name, Type, SID
 
-    $Result = New-Object -TypeName PSObject
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
-    $Result
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult
+    }
 }
 
 function Invoke-UserRestrictedSidCheck {
@@ -130,12 +134,14 @@ function Invoke-UserRestrictedSidCheck {
         [UInt32] $BaseSeverity
     )
 
-    $Results = Get-TokenInformationGroup -InformationClass RestrictedSids | Select-Object Name, Type, SID
+    process {
+        $Results = Get-TokenInformationGroup -InformationClass RestrictedSids | Select-Object Name, Type, SID
 
-    $Result = New-Object -TypeName PSObject
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
-    $Result
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult
+    }
 }
 
 function Invoke-UserPrivilegeCheck {
@@ -161,19 +167,30 @@ function Invoke-UserPrivilegeCheck {
         [UInt32] $BaseSeverity
     )
 
-    $Vulnerable = $false
-    $Privileges = Get-TokenInformationPrivilege
+    process {
+        $SummaryList = @()
+        $Vulnerable = $false
+        $Privileges = Get-TokenInformationPrivilege
 
-    foreach ($Privilege in $Privileges) {
-        $Exploitable = $($script:GlobalConstant.ExploitablePrivileges -contains $Privilege.Name)
-        if ($Exploitable) { $Vulnerable = $true }
-        $Privilege | Add-Member -MemberType "NoteProperty" -Name "Exploitable" -Value $Exploitable
+        foreach ($Privilege in $Privileges) {
+            $Exploitable = $($script:GlobalConstant.ExploitablePrivileges -contains $Privilege.Name)
+            if ($Exploitable) { $Vulnerable = $true }
+            $Privilege | Add-Member -MemberType "NoteProperty" -Name "Exploitable" -Value $Exploitable
+        }
+
+        if ($Vulnerable) {
+            $SummaryList += "The current user appears to have at least one privilege (identified as 'Exploitable' in the output) that may be abused for gaining arbitrary code execution as SYSTEM."
+        }
+        else {
+            $SummaryList += "The current user appears to have no privilege that may be abused for gaining arbitrary code execution as SYSTEM."
+        }
+
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Privileges
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
+        $CheckResult
     }
-
-    $CheckResult = New-Object -TypeName PSObject
-    $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Privileges
-    $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
-    $CheckResult
 }
 
 function Invoke-UserPrivilegeGpoCheck {
@@ -205,6 +222,7 @@ function Invoke-UserPrivilegeGpoCheck {
     )
 
     begin {
+        $SummaryList = @()
         $AllResults = @()
         $FsRedirectionValue = Disable-Wow64FileSystemRedirection
         $PolicyCacheFolderPath = Join-Path -Path $env:windir -ChildPath "System32\GroupPolicy\DataStore"
@@ -252,9 +270,17 @@ function Invoke-UserPrivilegeGpoCheck {
             }
         }
 
+        if ($AllResults.Count -gt 0) {
+            $SummaryList += "At least one policy appears to grant the current user one or more privileges that may be abused for gaining arbitrary code execution as SYSTEM."
+        }
+        else {
+            $SummaryList += "No policy appears to grant the current user a privilege that may be abused for gaining arbitrary code execution as SYSTEM."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults.Count -gt 0) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 
@@ -280,28 +306,30 @@ function Invoke-UserEnvironmentCheck {
         [UInt32] $BaseSeverity
     )
 
-    $Results = @()
-    Get-ChildItem -Path env: | ForEach-Object {
+    process {
+        $Results = @()
+        Get-ChildItem -Path env: | ForEach-Object {
 
-        $EntryName = $_.Name
-        $EntryValue = $_.Value
-        $CheckVal = "$($_.Name) $($_.Value)"
+            $EntryName = $_.Name
+            $EntryValue = $_.Value
+            $CheckVal = "$($_.Name) $($_.Value)"
 
-        foreach ($Keyword in $script:GlobalConstant.KeywordsOfInterest) {
+            foreach ($Keyword in $script:GlobalConstant.KeywordsOfInterest) {
 
-            if ($CheckVal -Like "*$($Keyword)*") {
+                if ($CheckVal -Like "*$($Keyword)*") {
 
-                $EnvItem = New-Object -TypeName PSObject
-                $EnvItem | Add-Member -MemberType "NoteProperty" -Name "Name" -Value $EntryName
-                $EnvItem | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $EntryValue
-                $EnvItem | Add-Member -MemberType "NoteProperty" -Name "Keyword" -Value $Keyword
-                $Results += $EnvItem
+                    $EnvItem = New-Object -TypeName PSObject
+                    $EnvItem | Add-Member -MemberType "NoteProperty" -Name "Name" -Value $EntryName
+                    $EnvItem | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $EntryValue
+                    $EnvItem | Add-Member -MemberType "NoteProperty" -Name "Keyword" -Value $Keyword
+                    $Results += $EnvItem
+                }
             }
         }
-    }
 
-    $Result = New-Object -TypeName PSObject
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
-    $Result | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
-    $Result
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult
+    }
 }
