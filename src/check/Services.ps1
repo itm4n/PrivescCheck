@@ -92,6 +92,7 @@ function Invoke-ServiceRegistryPermissionCheck {
     }
 
     process {
+        $SummaryList = @()
         # Get all services except the ones with an empty ImagePath or Drivers
         $AllServices = Get-ServiceFromRegistry -FilterLevel 2
         Write-Verbose "Enumerating $($AllServices.Count) services..."
@@ -114,9 +115,18 @@ function Invoke-ServiceRegistryPermissionCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have access rights that enable them to modify the configuration of a service in the registry."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have any access rights that would enable them to modify the configuration of a service in the registry."
+        }
+
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -409,6 +419,7 @@ function Invoke-ServicePermissionCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
 
         $Candidates = Get-ServiceFromRegistry -FilterLevel 1
@@ -433,9 +444,17 @@ function Invoke-ServicePermissionCheck {
         }
         Write-Progress -Activity "Checking service permission ($($Candidates.Count)/$($Candidates.Count))..." -Status "100% Complete:" -Completed
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have access rights on one or more services that can be abused to escalate privileges."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have access right on services that can be abused to escalate privileges."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
