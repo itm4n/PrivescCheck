@@ -1802,6 +1802,17 @@ function Get-MicrosoftOfficeTrustCenterConfiguration {
             "Default" = 0
         }
 
+        $AllowUserLocations = @{
+            "Applications" = @("Common")
+            "SubKey" = "{APPLICATION}\Security\Trusted Locations"
+            "Value" = "Allow User Locations"
+            "Descriptions" = @(
+                "User-defined Trusted Locations are not allowed",
+                "User-defined Trusted Locations are allowed (default)"
+            )
+            "Default" = 1
+        }
+
         $AllowNetworkLocationsSetting = @{
             "Applications" = @("Word", "Excel", "PowerPoint", "Access")
             "SubKey" = "{APPLICATION}\Security\Trusted Locations"
@@ -1862,7 +1873,7 @@ function Get-MicrosoftOfficeTrustCenterConfiguration {
             "Default" = 0
         }
 
-        $Settings = @($VBAWarningsWordSetting, $VBAWarningsSetting, $XL4MacroWarningFollowVBASetting, $AccessVBOMSetting, $RequireAddinSigSetting, $NoTBPromptUnsignedAddinSetting, $DisableAllAddinsSetting, $DisableInternetFilesInPVSetting, $DisableUnsafeLocationsInPVSetting, $DisableAttachmentsInPV, $AllLocationsDisabledSetting, $AllowNetworkLocationsSetting, $DisableAllActiveXSetting, $UFIControlsSetting, $DisableAllCatalogsSetting, $DisableOMEXCatalogsSetting)
+        $Settings = @($VBAWarningsWordSetting, $VBAWarningsSetting, $XL4MacroWarningFollowVBASetting, $AccessVBOMSetting, $RequireAddinSigSetting, $NoTBPromptUnsignedAddinSetting, $DisableAllAddinsSetting, $DisableInternetFilesInPVSetting, $DisableUnsafeLocationsInPVSetting, $DisableAttachmentsInPV, $AllLocationsDisabledSetting, $AllowUserLocations, $AllowNetworkLocationsSetting, $DisableAllActiveXSetting, $UFIControlsSetting, $DisableAllCatalogsSetting, $DisableOMEXCatalogsSetting)
     }
 
     process {

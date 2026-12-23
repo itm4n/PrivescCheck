@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23
+
+### Fixed
+
+- Fix logic issue in Office Trusted Locations check (issues #92 and #94).
+
 ## 2026-11-26
 
 ### Fixed

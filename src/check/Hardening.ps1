@@ -1334,73 +1334,86 @@ function Invoke-OfficeMacroConfigurationCheck {
         $MacroSettings = Get-MicrosoftOfficeTrustCenterConfiguration | Where-Object { ($_.Value -eq "VBAWarnings") -or ($_.Value -eq "XL4MacroWarningFollowVBA") }
 
         $Settings = @("VBAWarnings", "XL4MacroWarningFollowVBA")
-        $Applications = $MacroSettings | Select-Object -ExpandProperty "Application" -Unique
 
-        foreach ($Application in $Applications) {
+        $Versions = [String[]] ($MacroSettings | Select-Object -ExpandProperty "Version" -Unique)
 
-            foreach ($Setting in $Settings) {
+        foreach ($Version in $Versions) {
 
-                $SettingValues = [object[]] ($MacroSettings | Where-Object { ($_.Application -eq $Application) -and ($_.Value -eq $Setting) })
-                $SettingValueByPolicy = $SettingValues | Where-Object { $_.Key -like "*\Policies\*" }
-                $SettingValue = $SettingValues | Where-Object { $_.Key -notlike "*\Policies\*" }
+            $MacroSettingsPerVersion = $MacroSettings | Where-Object { $_.Version -eq $Version }
+            $Applications = $MacroSettingsPerVersion | Select-Object -ExpandProperty "Application" -Unique
 
-                if (([object[]] $SettingValueByPolicy).Count -gt 1) {
-                    Write-Warning "Expected only 1 policy value, got $(([object[]] $SettingValueByPolicy).Count)."
-                }
+            $ApplicationsVulnerable = @()
 
-                if (([object[]] $SettingValue).Count -gt 1) {
-                    Write-Warning "Expected only 1 value, got $(([object[]] $SettingValue).Count)."
-                }
+            foreach ($Application in $Applications) {
 
-                if (($null -eq $SettingValueByPolicy) -and ($null -eq $SettingValue)) {
-                    continue
-                }
+                foreach ($Setting in $Settings) {
 
-                $SettingValueToCheck = $SettingValueByPolicy
-                if ($null -eq $SettingValueToCheck) {
-                    $SettingValueToCheck = $SettingValue
-                }
+                    $SettingValues = [object[]] ($MacroSettingsPerVersion | Where-Object { ($_.Application -eq $Application) -and ($_.Value -eq $Setting) })
+                    $SettingValueByPolicy = $SettingValues | Where-Object { $_.Key -like "*\Policies\*" }
+                    $SettingValue = $SettingValues | Where-Object { $_.Key -notlike "*\Policies\*" }
 
-                $Vulnerable = $false
+                    if (([object[]] $SettingValueByPolicy).Count -gt 1) {
+                        Write-Warning "Expected only 1 policy value, got $(([object[]] $SettingValueByPolicy).Count)."
+                    }
 
-                switch ($SettingValueToCheck.Value) {
+                    if (([object[]] $SettingValue).Count -gt 1) {
+                        Write-Warning "Expected only 1 value, got $(([object[]] $SettingValue).Count)."
+                    }
 
-                    "VBAWarnings" {
-                        if ($null -ne $SettingValueToCheck.Data) {
-                            if (($SettingValueToCheck.Data -eq 1) -or ($SettingValueToCheck.Data -eq 2)) {
+                    if (($null -eq $SettingValueByPolicy) -and ($null -eq $SettingValue)) {
+                        continue
+                    }
+
+                    $SettingValueToCheck = $SettingValueByPolicy
+                    if ($null -eq $SettingValueToCheck) {
+                        $SettingValueToCheck = $SettingValue
+                    }
+
+                    $Vulnerable = $false
+
+                    switch ($SettingValueToCheck.Value) {
+
+                        "VBAWarnings" {
+                            if ($null -ne $SettingValueToCheck.Data) {
+                                if (($SettingValueToCheck.Data -eq 1) -or ($SettingValueToCheck.Data -eq 2)) {
+                                    $Vulnerable = $true
+                                }
+                            }
+                            else {
                                 $Vulnerable = $true
                             }
                         }
-                        else {
-                            $Vulnerable = $true
-                        }
-                    }
 
-                    "XL4MacroWarningFollowVBA" {
-                        if ($null -ne $SettingValueToCheck.Data) {
-                            if ($SettingValueToCheck.Data -eq 1) {
-                                $Vulnerable = $true
+                        "XL4MacroWarningFollowVBA" {
+                            if ($null -ne $SettingValueToCheck.Data) {
+                                if ($SettingValueToCheck.Data -eq 1) {
+                                    $Vulnerable = $true
+                                }
                             }
                         }
                     }
+
+                    if ($Vulnerable) {
+                        $ApplicationsVulnerable += $Application
+                        $GlobalVulnerable = $true
+                    }
+
+                    $Result = New-Object -TypeName PSObject
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Application" -Value $Application
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Version" -Value $SettingValueToCheck.Version
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $SettingValueToCheck.Key
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $SettingValueToCheck.Value
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $SettingValueToCheck.Data) { "(null)" } else { $SettingValueToCheck.Data })
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $SettingValueToCheck.Description
+                    $Result | Add-Member -MemberType "NoteProperty" -Name "Vulnerable" -Value $Vulnerable
+                    $AllResults += $Result
                 }
-
-                if ($Vulnerable) { $GlobalVulnerable = $true }
-
-                $Result = New-Object -TypeName PSObject
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Application" -Value $Application
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Version" -Value $SettingValueToCheck.Version
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $SettingValueToCheck.Key
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value $SettingValueToCheck.Value
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $(if ($null -eq $SettingValueToCheck.Data) { "(null)" } else { $SettingValueToCheck.Data })
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value $SettingValueToCheck.Description
-                $Result | Add-Member -MemberType "NoteProperty" -Name "Vulnerable" -Value $Vulnerable
-                $AllResults += $Result
             }
         }
 
         if ($GlobalVulnerable) {
-            $SummaryList += "The execution of Macros appears to not be sufficiently restricted on at least one Office application."
+            $ApplicationsVulnerable = [String[]] ($ApplicationsVulnerable | Sort-Object -Unique)
+            $SummaryList += "The execution of Macros appears to not be sufficiently restricted on $($ApplicationsVulnerable.Count) Office application(s) ($($ApplicationsVulnerable -join ", "))."
         }
         else {
             $SummaryList += "The execution of Macros appears to be sufficiently restricted on all Office applications."
@@ -1532,47 +1545,68 @@ function Invoke-OfficeTrustedLocationsCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
-        $Vulnerable = $False
-        $TrustedLocationSettings = Get-MicrosoftOfficeTrustCenterConfiguration | Where-Object {
-            $_.Value -eq "AllLocationsDisabled" -or $_.Value -eq "AllowNetworkLocations" -or $_.Value -eq "TrustedLocations"
+        $Vulnerable = $false
+
+        $TrustedLocationSettings = Get-MicrosoftOfficeTrustCenterConfiguration | Where-Object { $null -ne $_.Data } | Where-Object {
+            ($_.Value -eq "AllLocationsDisabled") -or ($_.Value -eq "AllowNetworkLocations") -or ($_.Value -eq "TrustedLocations") -or ($_.Value -eq "Allow User Locations")
         }
 
-        $Applications = [String[]] ($TrustedLocationSettings | Select-Object -ExpandProperty "Application" -Unique)
+        $Versions = [String[]] ($TrustedLocationSettings | Select-Object -ExpandProperty "Version" -Unique)
 
-        foreach ($Application in $Applications) {
+        foreach ($Version in $Versions) {
 
-            $AllLocationsDisabled = $TrustedLocationSettings | Where-Object { $_.Application -eq $Application -and $_.Value -eq "AllLocationsDisabled" }
-            if ($AllLocationsDisabled.Data -eq 1) {
-                continue
+            $Settings = $TrustedLocationSettings | Where-Object { ($_.Version -eq $Version) }
+
+            $AllowUserLocations = $Settings | Where-Object { ($_.Value -eq "Allow User Locations") }
+            $UserLocationsAllowed = ($null -eq ($AllowUserLocations | Where-Object { $_.Data -eq 0 }))
+            if (-not $UserLocationsAllowed) {
+                $SummaryList += "Only policy-defined Trusted Locations are allowed (Office $($Version))."
             }
 
-            $TrustedLocations = $TrustedLocationSettings | Where-Object { $_.Application -eq $Application -and $_.Value -eq "TrustedLocations" }
-            $TrustedLocationsModifiable = @()
+            $Applications = [String[]] ($Settings | Select-Object -ExpandProperty "Application" -Unique)
 
-            foreach ($TrustedLocation in ([String[]] $TrustedLocations.Data)) {
+            foreach ($Application in $Applications) {
 
-                Get-ModifiablePath -Path $TrustedLocation | Where-Object { $_ -and (-not [String]::IsNullOrEmpty($_.ModifiablePath)) } | ForEach-Object {
-                    $TrustedLocationsModifiable += $_.ModifiablePath
+                $AllLocationsDisabled = $Settings | Where-Object { ($_.Application -eq $Application) -and ($_.Value -eq "AllLocationsDisabled") -and ($_.Data -eq 1) }
+                if ($null -ne $AllLocationsDisabled) {
+                    $SummaryList += "Trusted locations are disabled for '$($Application)' (Office $($Version))."
+                    continue
+                }
+
+                $TrustedLocations = $Settings | Where-Object { ($_.Application -eq $Application) -and ($_.Value -eq "TrustedLocations") }
+                if (-not $UserLocationsAllowed) {
+                    $TrustedLocations = $TrustedLocations | Where-Object { $_.Key -like "*\Policies\*" }
+                }
+
+                foreach ($TrustedLocation in $TrustedLocations) {
+
+                    $TrustedLocationsModifiable = @()
+
+                    foreach ($TrustedLocationEntry in ([String[]] $TrustedLocation.Data)) {
+
+                        Get-ModifiablePath -Path $TrustedLocationEntry | Where-Object { $_ -and (-not [String]::IsNullOrEmpty($_.ModifiablePath)) } | ForEach-Object {
+                            $TrustedLocationsModifiable += $_.ModifiablePath
+                        }
+                    }
+
+                    $TrustedLocation.Data = $($TrustedLocation.Data -join "; ")
+
+                    if ($TrustedLocationsModifiable) {
+                        $Vulnerable = $true
+                        $TrustedLocation | Add-Member -MemberType "NoteProperty" -Name "Modifiable" -Value $($TrustedLocationsModifiable -join "; ")
+                    }
+
+                    $AllResults += $TrustedLocation
                 }
             }
-
-            $TrustedLocationsModifiable = [String[]] ($TrustedLocationsModifiable | Select-Object -Unique)
-
-            $TrustedLocations.Data = $($TrustedLocations.Data -join "; ")
-            if ($TrustedLocationsModifiable) {
-                $Vulnerable = $True
-                $TrustedLocations | Add-Member -MemberType "NoteProperty" -Name "Modifiable" -Value $($TrustedLocationsModifiable -join "; ")
-            }
-
-            $AllResults += $TrustedLocationSettings | Where-Object { $_.Application -eq $Application -and $_.Value -eq "AllLocationsDisabled" }
-            $AllResults += $TrustedLocationSettings | Where-Object { $_.Application -eq $Application -and $_.Value -eq "AllowNetworkLocations" }
-            $AllResults += $TrustedLocations
         }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
