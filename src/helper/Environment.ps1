@@ -1930,14 +1930,16 @@ function Get-MicrosoftOfficeTrustCenterConfiguration {
                         $TrustedLocations += $Path
                     }
 
-                    $Result = New-Object -TypeName PSObject
-                    $Result | Add-Member -MemberType "NoteProperty" -Name "Application" -Value $Application
-                    $Result | Add-Member -MemberType "NoteProperty" -Name "Version" -Value $Version
-                    $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKeyPath
-                    $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value "TrustedLocations"
-                    $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $TrustedLocations
-                    $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value "Trusted Locations count: $($TrustedLocations.Length)"
-                    $AllResults += $Result
+                    if ($TrustedLocations.Count -gt 0) {
+                        $Result = New-Object -TypeName PSObject
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Application" -Value $Application
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Version" -Value $Version
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Key" -Value $RegKeyPath
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Value" -Value "TrustedLocations"
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Data" -Value $TrustedLocations
+                        $Result | Add-Member -MemberType "NoteProperty" -Name "Description" -Value "Trusted Locations count: $($TrustedLocations.Length)"
+                        $AllResults += $Result
+                    }
                 }
             }
         }

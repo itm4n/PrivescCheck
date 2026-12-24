@@ -1411,12 +1411,17 @@ function Invoke-OfficeMacroConfigurationCheck {
             }
         }
 
-        if ($GlobalVulnerable) {
-            $ApplicationsVulnerable = [String[]] ($ApplicationsVulnerable | Sort-Object -Unique)
-            $SummaryList += "The execution of Macros appears to not be sufficiently restricted on $($ApplicationsVulnerable.Count) Office application(s) ($($ApplicationsVulnerable -join ", "))."
+        if ($MacroSettings) {
+            if ($GlobalVulnerable) {
+                $ApplicationsVulnerable = [String[]] ($ApplicationsVulnerable | Sort-Object -Unique)
+                $SummaryList += "The execution of Macros appears to not be sufficiently restricted on $($ApplicationsVulnerable.Count) Office application(s) ($($ApplicationsVulnerable -join ", "))."
+            }
+            else {
+                $SummaryList += "The execution of Macros appears to be sufficiently restricted on all Office applications."
+            }
         }
         else {
-            $SummaryList += "The execution of Macros appears to be sufficiently restricted on all Office applications."
+            $SummaryList += "No macro settings found. Microsoft Office is likely not installed on this computer."
         }
 
         $CheckResult = New-Object -TypeName PSObject
@@ -1472,6 +1477,7 @@ function Invoke-OfficeProtectedViewConfigurationCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
         $GlobalVulnerable = $false
 
@@ -1493,9 +1499,22 @@ function Invoke-OfficeProtectedViewConfigurationCheck {
             $AllResults += $ProtectedViewSetting
         }
 
+        if ($ProtectedViewSettings) {
+            if ($Vulnerable) {
+                $SummaryList += "At least one Protected View setting appears to not be set appropriately."
+            }
+            else {
+                $SummaryList += "All Protected View settings appear to be configured appropriately."
+            }
+        }
+        else {
+            $SummaryList += "No Protected View setting found. Microsoft Office is likely not installed on this computer."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($GlobalVulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -1601,6 +1620,18 @@ function Invoke-OfficeTrustedLocationsCheck {
                     $AllResults += $TrustedLocation
                 }
             }
+        }
+
+        if ($TrustedLocationSettings) {
+            if ($Vulnerable) {
+                $SummaryList += "At least one Office application appears to be configured with one or more modifiable Trusted Locations."
+            }
+            else {
+                $SummaryList += "No Office application appears to be configured with a modifiable Trusted Location."
+            }
+        }
+        else {
+            $SummaryList += "No Trusted Location setting found. Microsoft Office is likely not installed on this computer."
         }
 
         $CheckResult = New-Object -TypeName PSObject

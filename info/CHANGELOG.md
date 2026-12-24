@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24
+
+### Modified
+
+- Improve Microsoft Office hardening checks.
+
 ## 2026-12-23
 
 ### Fixed
