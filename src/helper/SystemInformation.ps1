@@ -1417,3 +1417,253 @@ function Get-HotFixWithTimeout {
         }
     }
 }
+
+function Read-TCGLogSecureBootEvent {
+    <#
+    .SYNOPSIS
+    Helper - Extract UEFI Secure Boot events from a TCG log.
+
+    Author: @itm4n
+    Credit: @mattifestation
+    License: BSD 3-Clause
+
+    .DESCRIPTION
+    This cmdlet reads a TCG log binary blob and parses it to extract Secure Boot events. It is a simplified version of the TCGLogTools module, written by @mattifestation (see LINK section), which only reads PCR7 events (i.e. Secure Boot measurements).
+
+    .PARAMETER LogBytes
+    A byte array representing raw TCG logs.
+
+    .LINK
+    https://github.com/mattifestation/TCGLogTools
+    #>
+
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory=$true)]
+        [Byte[]] $LogBytes
+    )
+
+    begin {
+        $MinimumHeaderLength = 65
+
+        $EventTypeMapping = @{
+            [UInt32] 0  = 'EV_PREBOOT_CERT'
+            [UInt32] 1  = 'EV_POST_CODE'
+            [UInt32] 2  = 'EV_UNUSED'
+            [UInt32] 3  = 'EV_NO_ACTION'
+            [UInt32] 4  = 'EV_SEPARATOR'
+            [UInt32] 5  = 'EV_ACTION'
+            [UInt32] 6  = 'EV_EVENT_TAG'
+            [UInt32] 7  = 'EV_S_CRTM_CONTENTS'
+            [UInt32] 8  = 'EV_S_CRTM_VERSION'
+            [UInt32] 9  = 'EV_CPU_MICROCODE'
+            [UInt32] 10 = 'EV_PLATFORM_CONFIG_FLAGS'
+            [UInt32] 11 = 'EV_TABLE_OF_DEVICES'
+            [UInt32] 12 = 'EV_COMPACT_HASH'
+            [UInt32] 13 = 'EV_IPL'
+            [UInt32] 14 = 'EV_IPL_PARTITION_DATA'
+            [UInt32] 15 = 'EV_NONHOST_CODE'
+            [UInt32] 16 = 'EV-NONHOST_CONFIG'
+            [UInt32] 17 = 'EV_NONHOST_INFO'
+            [UInt32] (2147483648 + 1) = 'EV_EFI_VARIABLE_DRIVER_CONFIG'
+            [UInt32] (2147483648 + 2) = 'EV_EFI_VARIABLE_BOOT'
+            [UInt32] (2147483648 + 3) = 'EV_EFI_BOOT_SERVICES_APPLICATION'
+            [UInt32] (2147483648 + 4) = 'EV_EFI_BOOT_SERVICES_DRIVER'
+            [UInt32] (2147483648 + 5) = 'EV_EFI_RUNTIME_SERVICES_DRIVER'
+            [UInt32] (2147483648 + 6) = 'EV_EFI_GPT_EVENT'
+            [UInt32] (2147483648 + 7) = 'EV_EFI_ACTION'
+            [UInt32] (2147483648 + 8) = 'EV_EFI_PLATFORM_FIRMWARE_BLOB'
+            [UInt32] (2147483648 + 9) = 'EV_EFI_HANDOFF_TABLES'
+            [UInt32] (2147483648 + 0x0A) = 'EV_EFI_HCRTM_EVENT'
+            [UInt32] (2147483648 + 0xE0) = 'EV_EFI_VARIABLE_AUTHORITY'
+        }
+
+        $DigestAlgorithmMapping = @{
+            [UInt16] 0  = 'TPM_ALG_ERROR'
+            [UInt16] 1  = 'TPM_ALG_RSA'
+            [UInt16] 4  = 'TPM_ALG_SHA1'
+            [UInt16] 5  = 'TPM_ALG_HMAC'
+            [UInt16] 6  = 'TPM_ALG_AES'
+            [UInt16] 7  = 'TPM_ALG_MGF1'
+            [UInt16] 8  = 'TPM_ALG_KEYEDHASH'
+            [UInt16] 10 = 'TPM_ALG_XOR'
+            [UInt16] 11 = 'TPM_ALG_SHA256'
+            [UInt16] 12 = 'TPM_ALG_SHA384'
+            [UInt16] 13 = 'TPM_ALG_SHA512'
+            [UInt16] 16 = 'TPM_ALG_NULL'
+            [UInt16] 18 = 'TPM_ALG_SM3_256'
+        }
+
+        $SignatureTypeMapping = @{
+            'C1C41626-504C-4092-ACA9-41F936934328' = 'EFI_CERT_SHA256_GUID' # Most often used for dbx
+            'A5C059A1-94E4-4AA7-87B5-AB155C2BF072' = 'EFI_CERT_X509_GUID'   # Most often used for db
+        }
+    }
+
+    process {
+
+        if ($LogBytes.Count -lt $MinimumHeaderLength) {
+            throw "[TCG-LOG] Input byte array size lower than $($MinimumHeaderLength) bytes."
+        }
+
+        $MemoryStream = New-Object -TypeName IO.MemoryStream -ArgumentList @(,$LogBytes)
+        $BinaryReader = New-Object -TypeName IO.BinaryReader -ArgumentList $MemoryStream, ([Text.Encoding]::Unicode)
+
+        $PCRIndex = $BinaryReader.ReadUInt32()
+
+        if ($PCRIndex -ne 0) {
+            $BinaryReader.Close()
+            throw "[TCG-LOG] TCG_PCR_EVENT.PCRIndex should be 0, got: $($PCRIndex)."
+        }
+
+        $EventType = $EventTypeMapping[$BinaryReader.ReadUInt32()]
+
+        if ($EventType -ne 'EV_NO_ACTION') {
+            $BinaryReader.Close()
+            throw "[TCG-LOG] TCG_PCR_EVENT.EventType value should be 'EV_NO_ACTION', got $($EventType)."
+        }
+
+        $Digest = $BinaryReader.ReadBytes(20)
+        $DigestString = [BitConverter]::ToString($Digest).Replace('-', '')
+
+        if ($DigestString -ne '0000000000000000000000000000000000000000') {
+            $BinaryReader.Close()
+            throw "[TCG-LOG] TCG_PCR_EVENT.Digest value should be '00000000...', got: $($DigestString)."
+        }
+
+        $EventSize = $BinaryReader.ReadUInt32()
+        $Signature = [Text.Encoding]::ASCII.GetString($BinaryReader.ReadBytes(16)).TrimEnd(@(0, 0))
+
+        if ($Signature -ne 'Spec ID Event03') {
+            $BinaryReader.Close()
+            throw "[TCG-LOG] TCG_PCR_EVENT.Event.Signature should be 'Spec ID Event03', got: $($Signature)."
+        }
+
+        $null = $BinaryReader.ReadUInt32() # PlatformClass
+        $null = $BinaryReader.ReadByte() # SpecVersionMinor
+        $null = $BinaryReader.ReadByte() # SpecVersionMajor
+        $null = $BinaryReader.ReadByte() # SpecErrata
+        $null = $BinaryReader.ReadByte() # UintNSize
+        $NumberOfAlgorithms = $BinaryReader.ReadUInt32()
+
+        $DigestSizes = New-Object -TypeName PSObject[]($NumberOfAlgorithms)
+
+        for ($i = 0; $i -lt $NumberOfAlgorithms; $i++) {
+            $DigestSizes[$i] = New-Object -TypeName PSObject -Property @{
+                HashAlg = $DigestAlgorithmMapping[$BinaryReader.ReadUInt16()]
+                DigestSize = $BinaryReader.ReadUInt16()
+            }
+        }
+
+        $VendorInfoSize = $BinaryReader.ReadByte()
+        $null = $BinaryReader.ReadBytes($vendorInfoSize) # VendorInfo
+
+        $DigestSizeMapping = @{
+            'TPM_ALG_SHA1'    = 20
+            'TPM_ALG_SHA256'  = 32
+            'TPM_ALG_SHA384'  = 48
+            'TPM_ALG_SHA512'  = 64
+            'TPM_ALG_SM3_256' = 32
+        }
+
+        while ($BinaryReader.PeekChar() -ne -1) {
+
+            $PCRIndex = $BinaryReader.ReadInt32()
+            $EventTypeVal = $BinaryReader.ReadUInt32()
+            $EventType = $EventTypeMapping[$EventTypeVal]
+            if (-not $EventType) { $EventType = $EventTypeVal.ToString('X8') }
+
+            $DigestValuesCount = $BinaryReader.ReadUInt32()
+
+            if ($DigestValuesCount -eq 1) {
+                $HashAlg = $DigestAlgorithmMapping[$BinaryReader.ReadUInt16()]
+                $DigestSize = $DigestSizeMapping[$HashAlg]
+                $Digests = [BitConverter]::ToString($BinaryReader.ReadBytes($DigestSize)).Replace('-', '')
+            } else {
+                $Digests = New-Object -TypeName PSObject[]($DigestValuesCount)
+
+                for ($i = 0; $i -lt $DigestValuesCount; $i++) {
+                    $HashAlg = $DigestAlgorithmMapping[$BinaryReader.ReadUInt16()]
+                    $DigestSize = $DigestSizeMapping[$HashAlg]
+                    $Digests[$i] = [BitConverter]::ToString($BinaryReader.ReadBytes($DigestSize)).Replace('-', '')
+                }
+            }
+
+            $EventSize = $BinaryReader.ReadUInt32()
+            $EventBytes = $BinaryReader.ReadBytes($EventSize)
+
+            # Ignore PCRs other than PCR7. PCR7 is the one that measures Secure Boot events.
+            if ($PCRIndex -ne 7) { continue }
+
+            # Parse only events related to EFI variables.
+            if ($EventType -ne "EV_EFI_VARIABLE_DRIVER_CONFIG") { continue }
+
+            $VarMemoryStream = New-Object -TypeName IO.MemoryStream -ArgumentList @(,$EventBytes)
+            $VarBinaryReader = New-Object -TypeName IO.BinaryReader -ArgumentList $VarMemoryStream, ([Text.Encoding]::Unicode)
+
+            $VariableName = [Guid] $VarBinaryReader.ReadBytes(16)
+            $UnicodeNameLength = $VarBinaryReader.ReadUInt64()
+            $VariableDataLength = $VarBinaryReader.ReadUInt64()
+            $UnicodeName = [Text.Encoding]::Unicode.GetString($VarBinaryReader.ReadBytes($UnicodeNameLength * 2)).TrimEnd(@(0))
+            Write-Verbose "UnicodeName: $UnicodeName"
+
+            $VariableData = @()
+
+            if (@('PK', 'KEK', 'db', 'dbx') -contains $UnicodeName) {
+
+                while ($VarBinaryReader.PeekChar() -ne -1) {
+
+                    $SignatureType = $SignatureTypeMapping[([Guid][Byte[]] $VarBinaryReader.ReadBytes(16)).Guid]
+                    $SignatureListSize = $VarBinaryReader.ReadUInt32()
+                    $SignatureHeaderSize = $VarBinaryReader.ReadUInt32()
+                    $SignatureSize = $VarBinaryReader.ReadUInt32()
+                    $null = $VarBinaryReader.ReadBytes($SignatureHeaderSize) # SignatureHeader
+
+                    $SignatureCount = ($SignatureListSize - 0x1C) / $SignatureSize
+                    Write-Verbose "SignatureCount: $SignatureCount"
+
+                    $Signature = 1..$SignatureCount | ForEach-Object {
+
+                        $SignatureDataBytes = $VarBinaryReader.ReadBytes($SignatureSize)
+                        $SignatureOwner = [Guid][Byte[]] $SignatureDataBytes[0..15]
+
+                        switch ($SignatureType) {
+                            'EFI_CERT_SHA256_GUID' {
+                                $SignatureData = ([Byte[]] $SignatureDataBytes[0x10..0x2F] | ForEach-Object { $_.ToString('X2') }) -join ''
+                            }
+
+                            'EFI_CERT_X509_GUID' {
+                                $SignatureData = New-Object Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(,([Byte[]] $SignatureDataBytes[16..($SignatureDataBytes.Count - 1)]))
+                            }
+                        }
+
+                        [PSCustomObject] @{
+                            PSTypeName = 'EFI.SignatureData'
+                            SignatureOwner = $SignatureOwner
+                            SignatureData = $SignatureData
+                        }
+                    }
+
+                    $VariableData += [PSCustomObject] @{
+                        SignatureType = $SignatureType
+                        Signature = $Signature
+                    }
+                }
+            }
+            else {
+                $VariableData += $VarBinaryReader.ReadBytes($VariableDataLength)
+            }
+
+            [PSCustomObject] @{
+                PSTypeName = 'TCGUEFIVariable'
+                VariableGUID = $VariableName
+                VariableName = $UnicodeName
+                VariableData = $VariableData
+            }
+
+            $VarBinaryReader.Close()
+        }
+
+        $BinaryReader.Close()
+    }
+}

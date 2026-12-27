@@ -1737,3 +1737,289 @@ function Invoke-DeviceInstallationRestrictionCheck {
         $CheckResult
     }
 }
+
+function Invoke-BootManagerRevocationCheck {
+    <#
+    .SYNOPSIS
+    Check whether the KB5025885 remediation - Windows Boot Manager revocations for Secure Boot (CVE-2023-24932) - is fully applied.
+
+    Author: @itm4n
+    Credit: @garatc
+    License: BSD 3-Clause
+
+    .DESCRIPTION
+    This cmdlet retrieves various system information to determine whether the KB5025885 remediation was fully applied. It should be noted that it has a significant limitation. It is assumed that the script is executed in the context of a low-privileged user, but reading Secure Boot UEFI information requires administrator privileges. To address this issue, the script retrieves the Secure Boot UEFI configuration indirectly through TPM event logs, which means that the computer must be equipped with such a module (see Notes). Therefore, this check should work on workstations, but will likely not be supported on servers.
+
+    .EXAMPLE
+    PS C:\> Invoke-BootManagerRevocationCheck
+
+    MachineRole                              : Workstation
+    WindowsVersion                           : 10.0.26300.10253
+    UEFI                                     : True
+    SecureBoot                               : True
+    TpmPresent                               : True
+    UEFICA2023Status                         : Updated
+    MicrosoftCorpKEK2023Present              : True
+    MicrosoftUEFI2023Present                 : True
+    MicrosoftOptionROMUEFI2023Present        : True
+    MicrosoftWindowsUEFI2023Present          : True
+    MicrosoftWindowsProductionPCA2011Revoked : True
+    SecureVersionNumber                      : 12.0
+    RemediationApplicable                    : True
+    RemediationCheckSupported                : True
+    RemediationComplete                      : True
+
+    .NOTES
+    The Secure Boot UEFI information can be obtained through the 'Get-SecureBootUEFI' cmdlet, granted that it is invoked with local administrator privileges. However, if the computer is equipped with a TPM, it was found that Secure Boot information can be obtained indirectly by reading the TPM's PCR7 events from the Windows Boot Configuration Logs (WBCL), which are copied to a user-readable registry key. This technique was found by @garatc (see https://github.com/garatc/Check-SecureBootSVN).
+
+    .LINK
+    https://support.microsoft.com/en-us/servicing/os/windows/2023/03/how-to-manage-the-windows-boot-manager-revocations-for-secure-boot-changes-associated-with-cve-2023#bkmk_install
+
+    .LINK
+    https://github.com/gwblok/garytown/blob/master/BlackLotusKB5025885/Test-BlackLotusKB5025885Compliance.ps1
+
+    .LINK
+    https://neodyme.io/en/blog/bitlocker_screwed_without_a_screwdriver/
+
+    .LINK
+    https://www.intrinsec.com/en/contournement-bitlocker-la-realite-des-downgrade-attacks/
+
+    .LINK
+    https://github.com/andigandhi/bitpixie
+
+    .LINK
+    https://github.com/garatc/BitUnlocker
+    #>
+
+    [CmdletBinding()]
+    param (
+        [UInt32] $BaseSeverity
+    )
+
+    begin {
+        $WbclRegKey = "HKLM\SYSTEM\CurrentControlSet\Control\IntegrityServices"
+        $SecureBootServicingRegKey = "HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing"
+
+        $Config = New-Object -TypeName PSObject
+        $Severity = $BaseSeverity
+        $SummaryList = @()
+
+        $RemediationApplicable = $false
+        $RemediationCheckSupported = $false
+        $RemediationComplete = $false
+    }
+
+    process {
+        $MachineRole = Get-MachineRole
+        $Uefi = Get-UEFIStatus
+        $SecureBoot = Get-SecureBootStatus
+        $OsVersion = Get-WindowsVersionFromRegistry
+        $TpmInfo = Get-TpmDeviceInformation
+
+        $Config | Add-Member -MemberType "NoteProperty" -Name "MachineRole" -Value $MachineRole.Role
+        $Config | Add-Member -MemberType "NoteProperty" -Name "WindowsVersion" -Value "$($OsVersion.Major).$($OsVersion.Minor).$($OsVersion.Build).$($OsVersion.UBR)"
+        $Config | Add-Member -MemberType "NoteProperty" -Name "UEFI" -Value $Uefi.Status
+        $Config | Add-Member -MemberType "NoteProperty" -Name "SecureBoot" -Value $([UInt32] $SecureBoot.Data -gt 0)
+        $Config | Add-Member -MemberType "NoteProperty" -Name "TpmPresent" -Value $TpmInfo.TpmPresent
+
+        if (-not $Uefi.Status) {
+            $Severity = $script:SeverityLevel::None
+            $SummaryList += "BIOS mode is not UEFI. The remediation is not applicable."
+            return
+        }
+
+        if ([UInt32] $SecureBoot.Data -lt 1) {
+            $Severity = $script:SeverityLevel::None
+            $SummaryList += "Secure Boot is not enabled. The remediation is not applicable."
+            return
+        }
+
+        $BuildNumber = [UInt32] $OsVersion.Build
+        $UBR = [UInt32] $OsVersion.UBR
+
+        if ($BuildNumber -lt 26300) {
+            $JulyPatch = @('19045.4651', '22621.3880', '22631.3880', '26100.1150', '26120.1', '26200.1')
+            $MatchedPatch = $JulyPatch | Where-Object { [UInt32] $_.Split(".")[0] -eq $BuildNumber } | Select-Object -First 1
+            if (($null -eq $MatchedPatch) -or ($UBR -lt [UInt32] $MatchedPatch.Split(".")[1])){
+                $Severity = $script:SeverityLevel::None
+                $SummaryList += "Windows version $($OsVersion.Major).$($OsVersion.Minor).$($BuildNumber).$($UBR) is not supported. The remediation is not applicable."
+                return
+            }
+        }
+
+        $RemediationApplicable = $true
+
+        if (-not $TpmInfo.TpmPresent) {
+            $Severity = $script:SeverityLevel::None
+            $SummaryList += "This computer does not have a TPM. This check requires the presence of a TPM to retrieve the UEFI configuration through Windows Boot Configuration Logs (WBCL)."
+            return
+        }
+
+        $WbclRegProperty = Get-ItemProperty -Path "registry::$($WbclRegKey)" -Name "WBCL" -ErrorAction SilentlyContinue
+        if (-not $WbclRegProperty) {
+            Write-Warning "Failed to read $($WbclRegKey) -> WBCL."
+            $Severity = $script:SeverityLevel::None
+            $SummaryList += "Failed to read $($WbclRegKey) -> WBCL."
+            return
+        }
+
+        $WbclLogBytes = $WbclRegProperty."WBCL"
+
+        try {
+            $SecureBootEvents = Read-TCGLogSecureBootEvent -LogBytes $WbclLogBytes
+        }
+        catch {
+            Write-Warning "Failed to parse Windows Boot Configuration Logs (WBCL): $($_)"
+            $Severity = $script:SeverityLevel::None
+            $SummaryList += "Failed to parse Windows Boot Configuration Logs (WBCL)."
+            return
+        }
+
+        $RemediationCheckSupported = $true
+
+        # ==============================================================================
+        # Install Secure Boot 2023 certificates.
+        # ==============================================================================
+
+        $UEFICA2023Status = (Get-ItemProperty -Path "registry::$($SecureBootServicingRegKey)" -Name "UEFICA2023Status" -ErrorAction SilentlyContinue)."UEFICA2023Status"
+
+        $Config | Add-Member -MemberType "NoteProperty" -Name "UEFICA2023Status" -Value $UEFICA2023Status
+
+        $CAMicrosoftCorpKEK2023 = $false
+        $CAMicrosoftUEFI2023 = $false
+        $CAMicrosoftOptionROMUEFI2023 = $false
+        $CAWindowsUEFI2023 = $false
+
+        $KEKEntries = $SecureBootEvents | Where-Object { $_.VariableName -eq 'kek' } | Select-Object -ExpandProperty "VariableData"
+        foreach ($KEKEntry in $KEKEntries) {
+            if ($KEKEntry.SignatureType -ne "EFI_CERT_X509_GUID") { continue }
+            if ($KEKEntry.Signature.SignatureData.Subject -match "Microsoft Corporation KEK 2K CA 2023") {
+                $CAMicrosoftCorpKEK2023 = $true
+            }
+        }
+
+        $Config | Add-Member -MemberType "NoteProperty" -Name "MicrosoftCorpKEK2023Present" -Value $CAMicrosoftCorpKEK2023
+
+        $DBEntries = $SecureBootEvents | Where-Object { $_.VariableName -eq 'db' } | Select-Object -ExpandProperty "VariableData"
+        foreach ($DBEntry in $DBEntries) {
+            if ($DBEntry.SignatureType -ne "EFI_CERT_X509_GUID") { continue }
+            if ($DBEntry.Signature.SignatureData.Subject -match "Microsoft UEFI CA 2023") {
+                $CAMicrosoftUEFI2023 = $true
+            } elseif ($DBEntry.Signature.SignatureData.Subject -match "Microsoft Option ROM UEFI CA 2023") {
+                $CAMicrosoftOptionROMUEFI2023 = $true
+            } elseif ($DBEntry.Signature.SignatureData.Subject -match "Windows UEFI CA 2023") {
+                $CAWindowsUEFI2023 = $true
+            }
+        }
+
+        $Config | Add-Member -MemberType "NoteProperty" -Name "MicrosoftUEFI2023Present" -Value $CAMicrosoftUEFI2023
+        $Config | Add-Member -MemberType "NoteProperty" -Name "MicrosoftOptionROMUEFI2023Present" -Value $CAMicrosoftOptionROMUEFI2023
+        $Config | Add-Member -MemberType "NoteProperty" -Name "MicrosoftWindowsUEFI2023Present" -Value $CAWindowsUEFI2023
+
+        if (($UEFICA2023Status -eq "Updated") -and $CAMicrosoftCorpKEK2023 -and $CAMicrosoftUEFI2023 -and $CAMicrosoftOptionROMUEFI2023 -and $CAWindowsUEFI2023) {
+            $SecureBoot2023CertificatesInstalled = $true
+            $SummaryList += "Secure Boot 2023 certificates are installed."
+        }
+        else {
+            $SummaryList += "Secure Boot 2023 certificates do not appear to be installed."
+        }
+
+        # ==============================================================================
+        # Add Windows Production PCA 2011 certificate to the Secure Boot UEFI Forbidden
+        # List (DBX).
+        # ==============================================================================
+
+        $CAMicrosoftWindowsProductionPCA2011Revoked = $false
+
+        $DBXEntries = $SecureBootEvents | Where-Object { $_.VariableName -eq 'dbx' } | Select-Object -ExpandProperty "VariableData"
+        foreach ($DBXEntry in $DBXEntries) {
+            if ($DBXEntry.SignatureType -ne "EFI_CERT_X509_GUID") { continue }
+            if ($DBXEntry.Signature.SignatureData.Subject -match "Microsoft Windows Production PCA 2011") {
+                $CAMicrosoftWindowsProductionPCA2011Revoked = $true
+                break
+            }
+        }
+
+        $Config | Add-Member -MemberType "NoteProperty" -Name "MicrosoftWindowsProductionPCA2011Revoked" -Value $CAMicrosoftWindowsProductionPCA2011Revoked
+
+        if ($CAMicrosoftWindowsProductionPCA2011Revoked) {
+            $SummaryList += "Microsoft CA 2011 certificate is revoked."
+        }
+        else {
+            $SummaryList += "Microsoft CA 2011 certificate is not revoked."
+        }
+
+        # ==============================================================================
+        # Push Secure Version Number to UEFI DBX.
+        # ==============================================================================
+
+        $UefiSvn = $null
+
+        foreach ($DBXEntry in $DBXEntries) {
+            if ($DBXEntry.SignatureType -ne "EFI_CERT_SHA256_GUID") { continue }
+            foreach ($SignatureEntry in $DBXEntry.Signature) {
+                if ($SignatureEntry.SignatureData.StartsWith("01612B139DD5598843AB1C185C3CB2EB92")) {
+                    $UefiMajorHex = $SignatureEntry.SignatureData.Substring(36, 4)
+                    $UefiMinorHex = $SignatureEntry.SignatureData.Substring(40, 4)
+                    $UefiMajor = [Convert]::ToInt32($UefiMajorHex, 16)
+                    $UefiMinor = [Convert]::ToInt32($UefiMinorHex, 16)
+                    $UefiSvn = [Version]::New($UefiMajor, $UefiMinor)
+                }
+            }
+        }
+
+        $Config | Add-Member -MemberType "NoteProperty" -Name "SecureVersionNumber" -Value $(if ($UefiSvn) { $UefiSvn } else { "(null)" })
+
+        if ($UefiSvn) {
+            $SummaryList += "A Secure Version Number (SVN) was found in the UEFI DBX."
+        }
+        else {
+            $SummaryList += "No Secure Version Number (SVN) was found in the UEFI DBX."
+        }
+
+        # ==============================================================================
+        # Check all remediation steps.
+        # ==============================================================================
+
+        if ($SecureBoot2023CertificatesInstalled -and $CAMicrosoftWindowsProductionPCA2011Revoked -and $UefiSvn) {
+            $RemediationComplete = $true
+            $SummaryList += "The KB5025885 remediation is complete."
+        }
+        else {
+            $SummaryList += "The KB5025885 remediation is incomplete."
+        }
+
+        if ($RemediationComplete) {
+            $Severity = $script:SeverityLevel::None
+        }
+        else {
+            if ($MachineRole.Role -eq "Workstation") {
+                $Severity = $script:SeverityLevel::High
+                $SummaryList += "An attacker with physical access may bypass Secure Boot, and potentially BitLocker Full Drive Encryption, with a Boot Manager downgrade attack (bitpixie, BitUnlocker)."
+            }
+            else {
+                $Severity = $Severity = $script:SeverityLevel::Medium
+                $SummaryList += "An attacker with administrator access may achieve persistence by downgrading the Windows Boot Manager."
+            }
+        }
+    }
+
+    end {
+        $Config | Add-Member -MemberType "NoteProperty" -Name "RemediationApplicable" -Value $RemediationApplicable
+        if ($RemediationApplicable) {
+            $Config | Add-Member -MemberType "NoteProperty" -Name "RemediationCheckSupported" -Value $RemediationCheckSupported
+            if ($RemediationCheckSupported) {
+                $Config | Add-Member -MemberType "NoteProperty" -Name "RemediationComplete" -Value $RemediationComplete
+            }
+            else {
+                $Config | Add-Member -MemberType "NoteProperty" -Name "RemediationComplete" -Value "(unknown)"
+            }
+        }
+
+        $CheckResult = New-Object -TypeName PSObject
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Config
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $Severity
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
+        $CheckResult
+    }
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-27
+
+### Added
+
+- Add a check for KB5025885 - Windows Boot Manager revocations for Secure Boot (CVE-2023-24932).
+
 ## 2026-12-24
 
 ### Modified
