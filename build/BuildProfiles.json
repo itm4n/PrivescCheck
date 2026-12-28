@@ -156,8 +156,14 @@
             ]
         },
         {
-            "Id": "CHECK_HARDENING",
-            "Path": ".\\src\\check\\Hardening.ps1",
+            "Id": "CHECK_HARDENING_SYSTEM",
+            "Path": ".\\src\\check\\Hardening.System.ps1",
+            "Compression": true,
+            "MatchAndReplace": null
+        },
+        {
+            "Id": "CHECK_HARDENING_USER",
+            "Path": ".\\src\\check\\Hardening.User.ps1",
             "Compression": true,
             "MatchAndReplace": null
         },
@@ -266,7 +272,8 @@
                 "CHECK_SERVICES",
                 "CHECK_APPLICATIONS",
                 "CHECK_SCHEDULED_TASKS",
-                "CHECK_HARDENING",
+                "CHECK_HARDENING_SYSTEM",
+                "CHECK_HARDENING_USER",
                 "CHECK_CONFIGURATION",
                 "CHECK_NETWORK",
                 "CHECK_UPDATES",

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28
+
+### Modified
+
+- Split hardening check file into two files: "System" and "User".
+- Adjust severity level assessment in KB5025885 check.
+
 ## 2026-12-27
 
 ### Added
