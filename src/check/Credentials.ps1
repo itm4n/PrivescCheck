@@ -709,11 +709,20 @@ function Invoke-SccmNaaCredentialCheck {
     )
 
     process {
-        $Entries = Get-SccmNetworkAccessAccountCredential | Sort-Object -Property NetworkAccessUsername, NetworkAccessPassword -Unique
+        $SummaryList = @()
+
+        $Results = Get-SccmNetworkAccessAccountCredential | Sort-Object -Property NetworkAccessUsername, NetworkAccessPassword -Unique
+
+        if ($Results) {
+            $SummaryList += "Cached SCCM NAA credentials were found on this system. Administrator or SYSTEM privileges are required to decrypt them and determine whether they are empty or contain actual username and password."
+        }
+        else {
+            $SummaryList += "No cached SCCM NAA credentials were found on this system."
+        }
 
         $CheckResult = New-Object -TypeName PSObject
-        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Entries
-        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Entries) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
         $CheckResult
     }
 }

@@ -5,6 +5,11 @@
 ### Added
 
 - Add a check for KB5025885 - Windows Boot Manager revocations for Secure Boot (CVE-2023-24932).
+- Add a summary to a few checks (work in progress).
+
+### Modified
+
+- Credential Guard check now reports Windows edition support (feature supported only on Enterprise and Education editions).
 
 ## 2026-12-24
 

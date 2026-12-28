@@ -261,9 +261,10 @@ function Invoke-LapsCheck {
 
     process {
 
+        $SummaryList = @()
+
         if (-not (Test-IsDomainJoined)) {
-            $LapsResult = New-Object -TypeName PSObject
-            $LapsResult | Add-Member -MemberType "NoteProperty" -Name "Description" -Value "The machine is not domain-joined, this check is irrelevant."
+            $SummaryList += "The machine is not domain-joined, this check is irrelevant."
         }
         else {
             $LapsItem = New-LapsSettingObject -Name "BackupDirectory" -Policy "Configure password backup directory" -Default 0 -Description $BackupDirectoryDescriptions
@@ -333,11 +334,19 @@ function Invoke-LapsCheck {
                 $Vulnerable = $true
                 $LapsResult += $LapsItem | Select-Object "Policy", "Key", "Default", "Value", "Description"
             }
+
+            if ($Vulnerable) {
+                $SummaryList += "LAPS does not appear to be enforced on this system."
+            }
+            else {
+                $SummaryList += "LAPS appears to be enforced on this system."
+            }
         }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $LapsResult
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -479,11 +488,11 @@ function Invoke-BitLockerCheck {
     }
 
     process {
-        $DescriptionElements = @()
+        $SummaryList = @()
 
         # The machine is not a workstation, no need to check BitLocker configuration.
         if ($MachineRole.Name -ne "WinNT") {
-            $DescriptionElements += "Not a workstation, BitLocker configuration is irrelevant."
+            $SummaryList += "Not a workstation, BitLocker configuration is irrelevant."
         }
         else {
             $BitLockerStatus = Get-BitLockerSystemDriveStatus
@@ -523,7 +532,7 @@ function Invoke-BitLockerCheck {
                     if ($TpmOnly) {
 
                         $Vulnerable = $true
-                        $DescriptionElements += "A TPM protector is configured without a second factor of authentication (TPM only)."
+                        $SummaryList += "A TPM protector is configured without a second factor of authentication (TPM only)."
 
                         if ($null -ne $TpmDeviceInformation) {
 
@@ -533,27 +542,27 @@ function Invoke-BitLockerCheck {
                                 if (($TpmType -band $script:TPM_DEVICE_TYPE::Discrete) -gt 0) {
 
                                     # BitLocker TPM only + dTPM -> TPM sniffing attack possible, max severity.
-                                    $DescriptionElements += "The machine seems to be equipped with a discrete TPM (dTPM), a TPM sniffing attack is more likely to be performed."
+                                    $SummaryList += "The machine seems to be equipped with a discrete TPM (dTPM), a TPM sniffing attack is more likely to be performed."
                                     $Severity = $script:SeverityLevel::High
                                 }
                                 else {
                                     # BitLocker TPM only + vTPM, iTPM, or fTPM -> TPM sniffing attack not possible,
                                     # lower the severity.
-                                    $DescriptionElements += "The machine does not seem to be equipped with a discrete TPM, a TPM sniffing attack is therefore not possible."
+                                    $SummaryList += "The machine does not seem to be equipped with a discrete TPM, a TPM sniffing attack is therefore not possible."
                                     $Severity = $script:SeverityLevel::Medium
                                 }
                             }
                             else {
                                 # BitLocker enabled without TPM
-                                $DescriptionElements += "The machine does not seem to be equipped with a TPM, this check is probably irrelevant."
+                                $SummaryList += "The machine does not seem to be equipped with a TPM, this check is probably irrelevant."
                                 $Severity = $script:SeverityLevel::Low
                             }
                         }
                     } else {
                         if ($BitLockerStatus.HasTpmSecureKey) {
-                            $DescriptionElements += "A TPM protector is configured with an additional factor of authentication."
+                            $SummaryList += "A TPM protector is configured with an additional factor of authentication."
                         } else {
-                            $DescriptionElements += "No TPM protector is configured."
+                            $SummaryList += "No TPM protector is configured."
                         }
                     }
 
@@ -561,34 +570,33 @@ function Invoke-BitLockerCheck {
                     # BitLocker is not enabled.
                     $Vulnerable = $true
                     $Severity = $script:SeverityLevel::High
-                    $DescriptionElements += "BitLocker is not enabled."
+                    $SummaryList += "BitLocker is not enabled."
 
                     if ($null -ne $TpmDeviceInformation) {
 
                         if ($TpmDeviceInformation.TpmPresent) {
                             # BitLocker not enabled + TPM present -> Is it a virtual machine?
                             if (($TpmType -band $script:TPM_DEVICE_TYPE::Virtual) -gt 0) {
-                                $DescriptionElements += "The machine seems to be equipped with a virtual TPM, this check is probably irrelevant."
+                                $SummaryList += "The machine seems to be equipped with a virtual TPM, this check is probably irrelevant."
                                 $Severity = $script:SeverityLevel::Low
                             }
                         }
                         else {
                             # BitLocker not enabled + TPM not present -> Most probably a virtual machine?!
-                            $DescriptionElements += "The machine does not seem to be equipped with a TPM, this check is probably irrelevant."
+                            $SummaryList += "The machine does not seem to be equipped with a TPM, this check is probably irrelevant."
                             $Severity = $script:SeverityLevel::Low
                         }
                     }
                 }
             } else {
-                $DescriptionElements += "Failed to retrieve BitLocker encryption status on system drive."
+                $SummaryList += "Failed to retrieve BitLocker encryption status on system drive."
             }
         }
-
-        $Config | Add-Member -MemberType "NoteProperty" -Name "Description" -Value ($DescriptionElements -join " ")
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Config
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $Severity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -734,10 +742,31 @@ function Invoke-CredentialGuardCheck {
     }
 
     process {
-
+        $SummaryList = @()
         $Result = Get-CredentialGuardConfiguration
+        $SystemInformation = Get-SystemInformation
 
-        if ($null -ne $Result) {
+        $WindowsEditionSupported = $false
+
+        # This test encompasses Windows 10 and later versions.
+        if ($SystemInformation.ProductName -match "Windows 10") {
+            # "Education" is supported.
+            if ($SystemInformation.ProductName -match "Education") {
+                # But "Pro Education" is not supported.
+                if ($SystemInformation.ProductName -notmatch "Pro") {
+                    $WindowsEditionSupported = $true
+                }
+            }
+            # "Enterprise" is supported.
+            elseif ($SystemInformation.ProductName -match "Enterprise") {
+                $WindowsEditionSupported = $true
+            }
+        }
+
+        $Result | Add-Member -MemberType "NoteProperty" -Name "WindowsProductName" -Value $SystemInformation.ProductName
+        $Result | Add-Member -MemberType "NoteProperty" -Name "WindowsProductSupported" -Value $WindowsEditionSupported
+
+        if ($WindowsEditionSupported -and ($null -ne $Result)) {
             if ($null -eq $Result.LsaCfgFlagsPolicyData) {
                 $Result.LsaCfgFlagsPolicyData = "(null)"
             }
@@ -746,16 +775,22 @@ function Invoke-CredentialGuardCheck {
                 $Result.LsaCfgFlagsData = "(null)"
             }
 
-            $Vulnerable = -not $Result.CredentialGuardRunning
+            if ($Result.CredentialGuardRunning) {
+                $SummaryList += "Credential Guard appears to be running on this system."
+            }
+            else {
+                $Vulnerable = $true
+                $SummaryList += "Credential Guard does not appear to be running on this system."
+            }
         }
         else {
-            $Result = New-Object -TypeName PSObject
-            $Result | Add-Member -MemberType "NoteProperty" -Name "CredentialGuardDescription" -Value "Credential Guard is not supported."
+            $SummaryList += "Credential Guard does not appear to be supported on this system."
         }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Result
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

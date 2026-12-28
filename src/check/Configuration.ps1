@@ -381,6 +381,7 @@ function Invoke-SystemPathFolderPermissionCheck {
     }
 
     process {
+        $SummaryList = @()
         $RegKey = "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
         $RegValue = "Path"
         $RegData = (Get-ItemProperty -Path "Registry::$($RegKey)" -Name $RegValue).$RegValue
@@ -399,9 +400,17 @@ function Invoke-SystemPathFolderPermissionCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have write access on at least one folder listed in the system's PATH environment variable. Check out the result of the 'Known Phantom DLLs' check to know which DLL can potentially be exploited on this system."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have write access on any folder listed in the system's PATH environment variable."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 
@@ -1497,6 +1506,7 @@ function Invoke-MsiAutomaticRepairWhitelistCheck {
     }
 
     process {
+        $SummaryList = @()
         $Results = @()
         $SecureRepairPolicyValue = Get-ItemProperty -Path "registry::$($InstallerKeyPath)" -Name "SecureRepairPolicy" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty SecureRepairPolicy
 
@@ -1547,9 +1557,17 @@ function Invoke-MsiAutomaticRepairWhitelistCheck {
             Write-Progress -Activity "Checking whitelisted MSI files ($($WhitelistedMsiFiles.Count)/$($WhitelistedMsiFiles.Count))..." -Status "100% Complete:" -Completed
         }
 
+        if ($Results) {
+            $SummaryList = "The current user appears to be able to trigger $($Results.Count) potentially interesting MSI repair action(s). Manual analysis is required to determine whether this can be exploited for local privilege escalation."
+        }
+        else {
+            $SummaryList = "The current user does not appear to be able to trigger any interesting MSI repair action."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -1680,41 +1698,65 @@ function Invoke-NtlmDowngradeAttackCheck {
 
     begin {
         $CredentialGuard = Get-CredentialGuardConfiguration
+        $Result = Get-LanManagerConfiguration
+        $Result | Add-Member -MemberType "NoteProperty" -Name "CredentialGuard" -Value $CredentialGuard.CredentialGuardDescription
+
+        $Vulnerable = $false
+        $SummaryList = @()
     }
 
     process {
-        $Vulnerable = $false
-        $Result = Get-LanManagerConfiguration
-
         # Auth level must be lower than "Send NTLMv2 response only".
         if ($Result.LmCompatibilityLevel -lt 3) {
-
-            # Min client sec must not include "Require NTLMv2 session security".
-            if (($Result.NtlmMinClientSec -band 0x80000) -ne 0x80000) {
-
-                # Outgoing NTLM traffic must not be set to "Deny all".
-                if (($null -eq $Result.RestrictSendingNTLMTraffic) -or ($Result.RestrictSendingNTLMTraffic -ne 2)) {
-
-                    # "Block NTLMv1 SSO" must not be enforced (Windows 11 24H2).
-                    if (($null -eq $Result.BlockNtlmv1SSO) -or ($Result.BlockNtlmv1SSO -eq 0)) {
-
-                        $Vulnerable = $true
-                    }
-                }
-            }
+            $SummaryList += "NTLMv1 responses are allowed."
+        }
+        else {
+            $SummaryList += "NTLMv1 responses are not allowed (NTLMv2 only)."
+            return
         }
 
-        $Result | Add-Member -MemberType "NoteProperty" -Name "CredentialGuard" -Value $CredentialGuard.CredentialGuardDescription
+        # Min client sec must not include "Require NTLMv2 session security".
+        if (($Result.NtlmMinClientSec -band 0x80000) -ne 0x80000) {
+            $SummaryList += "NTLMv2 session security is not enforced."
+        }
+        else {
+            $SummaryList += "NTLMv2 session security is enforced."
+            return
+        }
+
+        # Outgoing NTLM traffic must not be set to "Deny all".
+        if (($null -eq $Result.RestrictSendingNTLMTraffic) -or ($Result.RestrictSendingNTLMTraffic -ne 2)) {
+            $SummaryList += "Outgoing NTLMv1 traffic is allowed."
+        }
+        else {
+            $SummaryList += "Outgoing NTLMv1 traffic is blocked."
+            return
+        }
+
+        # "Block NTLMv1 SSO" must not be enforced (Windows 11 24H2).
+        if (($null -eq $Result.BlockNtlmv1SSO) -or ($Result.BlockNtlmv1SSO -eq 0)) {
+            $SummaryList += "NTLMv1 credentials requests for logged-on users are accepted."
+        }
+        else {
+            $SummaryList += "NTLMv1 credentials requests for logged-on users are rejected."
+            return
+        }
 
         # If the config is vulnerable but Credential Guard is running, the system
         # overall is not vulnerable.
-        if ($Vulnerable -and $CredentialGuard.CredentialGuardRunning) {
-            $Vulnerable = $false
+        if ($CredentialGuard.CredentialGuardRunning) {
+            $SummaryList += "Credential Guard is running, and therefore actively blocks NTLMv1."
+            return
         }
 
+        $Vulnerable = $true
+    }
+
+    end {
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Result
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
