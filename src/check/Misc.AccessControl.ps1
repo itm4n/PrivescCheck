@@ -21,6 +21,7 @@ function Invoke-ProcessAndThreadPermissionCheck {
     }
 
     process {
+        $SummaryList = @()
         $Processes = [Object[]] (Get-SystemInformationProcessAndThread)
 
         $ProgressCount = 0
@@ -72,9 +73,17 @@ function Invoke-ProcessAndThreadPermissionCheck {
 
         Write-Progress -Activity "Checking process and thread permissions ($($Processes.Count)/$($Processes.Count))..." -Status "100% Complete:" -Completed
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have extensive access rights on a process or thread they do not own. This could potentially be abused to escalate privileges locally by reading the target process or thread's memory or injecting arbitrary code."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have any advanced access right on processes and threads other than the ones they already own."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

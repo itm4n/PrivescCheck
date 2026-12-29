@@ -265,6 +265,7 @@ function Invoke-ServiceUnquotedPathCheck {
     }
 
     process {
+        $SummaryList = @()
         Write-Verbose "Enumerating $($Services.Count) services..."
         foreach ($Service in $Services) {
 
@@ -290,9 +291,17 @@ function Invoke-ServiceUnquotedPathCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to be able to abuse a service configured with an unquoted path. This could potentially be abused to escalate privileges locally."
+        }
+        else {
+            $SummaryList += "No service is configured with an unquoted path, or none of them is exploitable by the current user."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults.Count -gt 0) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 
@@ -333,11 +342,12 @@ function Invoke-ServiceImagePermissionCheck {
 
     begin {
         $Services = Get-ServiceFromRegistry -FilterLevel 2
-        $AllResults = @()
         $FsRedirectionValue = Disable-Wow64FileSystemRedirection
     }
 
     process {
+        $AllResults = @()
+        $SummaryList = @()
         $ProgressCount = 0
         Write-Progress -Activity "Checking service image file permissions (0/$($Services.Count))..." -Status "0% Complete:" -PercentComplete 0
 
@@ -373,9 +383,17 @@ function Invoke-ServiceImagePermissionCheck {
 
         Write-Progress -Activity "Checking service image file permissions ($($Services.Count)/$($Services.Count))..." -Status "100% Complete:" -Completed
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have modification rights on a service's image file. This could potentially be abused to escalate privileges locally."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have modification rights on any service image file."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 
@@ -482,6 +500,7 @@ function Invoke-ServiceControlManagerPermissionCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
 
         Get-ObjectAccessRight -Name "SCM" -Type ServiceControlManager | Foreach-Object {
@@ -493,9 +512,17 @@ function Invoke-ServiceControlManagerPermissionCheck {
             $AllResults += $Result
         }
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have extensive access rights on the Service Control Manager that could be abused to escalate privileges locally."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have any extensive access right on the Service Control Manager."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

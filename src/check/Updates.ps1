@@ -101,7 +101,7 @@ function Invoke-HotFixCheck {
     }
 
     process {
-
+        $SummaryList = @()
         $HotFixHistory = Get-HotFixWithTimeout -ErrorAction SilentlyContinue
         if ($null -eq $HotFixHistory) {
             Write-Warning "Failed to retrieve hotfix history."
@@ -117,7 +117,7 @@ function Invoke-HotFixCheck {
                 $InstalledOn = $HotFix.InstalledOn
             }
 
-            # If still don't manage to get the installation date, show a warning message.
+            # If we still can't get the installation date, show a warning message.
             if ($null -eq $InstalledOn) {
                 Write-Warning "Failed to determine install date of update package $($HotFix.HotFixID)"
             }
@@ -131,16 +131,23 @@ function Invoke-HotFixCheck {
         $LatestHotfix = $HotFixListSorted | Select-Object -First 1
 
         if ($null -ne $LatestHotfix) {
+            $SummaryList += "The latest hotfix found appears to have been installed on $($LatestHotfix.InstalledOn)."
             $TimeSpan = New-TimeSpan -Start $LatestHotfix.InstalledOn -End $(Get-Date)
 
             if ($TimeSpan.TotalDays -gt 31) {
+                $SummaryList += "The latest hotfix found was installed more than 31 days ago."
                 $Vulnerable = $true
             }
+        }
+        else
+        {
+            $SummaryList += "No hotfix could be enumerated."
         }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $HotFixListSorted
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

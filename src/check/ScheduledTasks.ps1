@@ -36,6 +36,7 @@ function Invoke-ScheduledTaskImagePermissionCheck {
     }
 
     process {
+        $SummaryList = @()
 
         foreach ($ScheduledTask in (Get-RegisteredScheduledTask | Where-Object { $_.Enabled })) {
 
@@ -71,9 +72,17 @@ function Invoke-ScheduledTaskImagePermissionCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have modification rights on the image file of a scheduled task that runs as another user. This could potentially be abused to escalate privileges locally."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have modification rights on any scheduled task image file other than the ones that already run under their identity. It is important to note that this check is not exhaustive as listing all scheduled tasks requires administrator privileges."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 

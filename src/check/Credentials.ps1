@@ -29,13 +29,11 @@ function Invoke-WinLogonCredentialCheck {
         [UInt32] $BaseSeverity
     )
 
-    begin {
-        $AllResults = @()
-    }
-
     process {
+        $SummaryList = @()
+        $AllResults = @()
         $RegKey = "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
-        $RegItem = Get-ItemProperty -Path "Registry::$($RegKey)" -ErrorAction SilentlyContinue
+        $RegItem = Get-ItemProperty -Path "registry::$($RegKey)" -ErrorAction SilentlyContinue
 
         if (-not [String]::IsNullOrEmpty($RegItem.DefaultPassword)) {
             $Result = New-Object -TypeName PSObject
@@ -53,9 +51,17 @@ function Invoke-WinLogonCredentialCheck {
             $AllResults += $Result
         }
 
+        if ($AllResults) {
+            $SummaryList += "Credentials were found in the Winlogon registry key."
+        }
+        else {
+            $SummaryList += "No credentials were found in the Winlogon registry key."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -346,8 +352,6 @@ function Invoke-GPPCredentialCheck {
     )
 
     begin {
-        $AllResults = @()
-
         try { Add-Type -Assembly System.Security } catch { Write-Warning "Failed to load assembly: System.Security" }
         try { Add-Type -Assembly System.Core } catch { Write-Warning "Failed to load assembly: System.Core" }
 
@@ -388,7 +392,10 @@ function Invoke-GPPCredentialCheck {
     }
 
     process {
+        $SummaryList = @()
+        $AllResults = @()
         $GppPath = $Env:ALLUSERSPROFILE
+
         if ($GppPath -notmatch "ProgramData") {
             $GppPath = Join-Path -Path $GppPath -ChildPath "Application Data"
         }
@@ -480,9 +487,17 @@ function Invoke-GPPCredentialCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "Cached Group Policy Preference credentials were found on this computer."
+        }
+        else {
+            $SummaryList += "No cached Group Policy Preference credentials were found on this computer."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -589,6 +604,7 @@ function Invoke-HiveFilePermissionCheck {
     }
 
     process {
+        $SummaryList = @()
         $AllResults = @()
         $BasePaths = @($env:SystemRoot)
         $ShadowCopies | ForEach-Object { $BasePaths += Join-Path -Path $_.Path -ChildPath "Windows" }
@@ -614,9 +630,17 @@ function Invoke-HiveFilePermissionCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "The current user appears to have read access on a registry hive file. Although the system's hive files are locked, they might be accessible if a volume shadow copy exists."
+        }
+        else {
+            $SummaryList += "The current user does not appear to have read access on registry hive files."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 
@@ -652,11 +676,14 @@ function Invoke-UnattendFileCredentialCheck {
     )
 
     begin {
-        $AllResults = @()
         $FsRedirectionValue = Disable-Wow64FileSystemRedirection
     }
 
     process {
+        $SummaryList = @()
+        $AllResults = @()
+        $UnattendFileCount = 0
+
         $ArrayOfPaths = [string[]] @(
             (Join-Path -Path $env:windir -ChildPath "Panther\Unattended.xml"),
             (Join-Path -Path $env:windir -ChildPath "Panther\Unattend.xml"),
@@ -671,6 +698,7 @@ function Invoke-UnattendFileCredentialCheck {
             if (Test-Path -Path $Path -ErrorAction SilentlyContinue) {
 
                 Write-Verbose "Found file: $Path"
+                $UnattendFileCount += 1
 
                 $Result = Get-UnattendSensitiveData -Path $Path
                 if ($Result) {
@@ -680,9 +708,23 @@ function Invoke-UnattendFileCredentialCheck {
             }
         }
 
+        if ($UnattendFileCount -gt 0) {
+            $SummaryList += "A total of $($UnattendFileCount) unattended installation file(s) were found."
+            if ($AllResults) {
+                $SummaryList += "A total of $($AllResults.Count) credentials were found."
+            }
+            else {
+                $SummaryList += "None of them appears to contain credentials."
+            }
+        }
+        else {
+            $SummaryList += "No unattended installation file was found."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 
@@ -723,6 +765,7 @@ function Invoke-SccmNaaCredentialCheck {
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $Results
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Results) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -745,11 +788,20 @@ function Invoke-SccmCacheFolderCredentialCheck {
     )
 
     process {
-        $AllResults = Get-SccmCacheFileCredential
+        $SummaryList = @()
+        $AllResults = [object[]] (Get-SccmCacheFileCredential)
+
+        if ($AllResults) {
+            $SummaryList += "A total of $($AllResults.Count) potential credentials were found within SCCM cached files. Further manual analysis is required."
+        }
+        else {
+            $SummaryList += "No SCCM cache file exists, or no potential credentials were found."
+        }
 
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -775,17 +827,27 @@ function Invoke-SmaAgentConnectivityCredentialCheck {
     )
 
     process {
+        $SummaryList = @()
         $AgentInfo = Get-SymantecManagementAgentInformation
         $Vulnerable = $false
+
         if ($AgentInfo) {
             if ($AgentInfo.AccUserNamePath -and $AgentInfo.AccUserPasswordPath) {
                 $Vulnerable = $true
             }
         }
 
+        if ($Vulnerable) {
+            $SummaryList += "Symantec Account Connectivity Credentials (ACCs) appear to be stored on this system."
+        }
+        else {
+            $SummaryList += "No Symantec Account Connectivity Credential (ACC) was found on this system."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AgentInfo
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($Vulnerable) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }
@@ -818,6 +880,7 @@ function Invoke-ScomRunAsAccountCredentialCheck {
     )
 
     process {
+        $SummaryList = @()
         $AllResults = @()
         $Accounts = @()
         $OperationsManagerEventLogs = Get-WinEvent -LogName "Operations Manager" -ErrorAction SilentlyContinue
@@ -839,9 +902,17 @@ function Invoke-ScomRunAsAccountCredentialCheck {
             }
         }
 
+        if ($AllResults) {
+            $SummaryList += "Traces of a SCOM `"run as`" account were found in the event logs."
+        }
+        else {
+            $SummaryList += "No trace of a SCOM `"run as`" account was found in the event logs."
+        }
+
         $CheckResult = New-Object -TypeName PSObject
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Result" -Value $AllResults
         $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Severity" -Value $(if ($AllResults) { $BaseSeverity } else { $script:SeverityLevel::None })
+        $CheckResult | Add-Member -MemberType "NoteProperty" -Name "Summary" -Value ($SummaryList -join " ")
         $CheckResult
     }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-29
+
+### Added
+
+- Add a summary to a few checks (work in progress).
+
 ## 2026-12-28
 
 ### Modified
