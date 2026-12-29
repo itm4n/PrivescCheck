@@ -16,12 +16,13 @@ function Get-ComClassEntryFromRegistry {
         $ClassId = $Clsid.ToString()
         $ClassRegPath = "$($RootKey)\{$($ClassId)}"
 
-        # Assume the input CLSID is correct and therefore that that the registry
-        # path is correct as well. If it is not, we'll let Get-Item throw an
-        # error. This will let us know that there is an issue upstream in the
-        # code because there is no reason we would pass an invalid CLSID.
-        $ClassProperties = Get-Item -Path "Registry::$($ClassRegPath)"
-        if ($null -eq $ClassProperties) { continue }
+        # There could be a TOCTOU race condition here. Enumeration upstream could
+        # find a CLSID that no longer exists here, so silently ignore errors.
+        $ClassProperties = Get-Item -Path "Registry::$($ClassRegPath)" -ErrorAction SilentlyContinue
+        if ($null -eq $ClassProperties) {
+            Write-Warning "Failed to access registry key: $($ClassRegPath)"
+            continue
+        }
 
         # There might be CLSID entries in the registry that do not have values or
         # sub-keys. We can filter those out by checking the "value count" and the

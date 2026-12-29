@@ -6,6 +6,10 @@
 
 - Add a summary to a few checks (work in progress).
 
+### Fixed
+
+- Fix a potential race condition issue in COM enumeration.
+
 ## 2026-12-28
 
 ### Modified
